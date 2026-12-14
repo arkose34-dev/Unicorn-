@@ -653,7 +653,7 @@ function vuePrix(){
     <div class="card"><h2>Ajouter</h2><form id="fProd">
       <div class="row"><input id="pNom" placeholder="Nom (bouteille, danse...)" required></div>
       <div class="row"><input id="pPrix" type="number" min="0" placeholder="Prix en $" required></div>
-      <div class="row"><select id="pCat">${[["barman","Bar"],["danseuse","Danse"],["securite","Entrée"]].filter(([k]) => !portee() || portee() === k).map(([k,n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
+      <div class="row"><select id="pCat">${[["alcool","Bar : alcool"],["barman","Bar : soft, snack, extra"],["danseuse","Danse"],["securite","Entrée"]].filter(([k]) => !portee() || portee() === (k === "alcool" ? "barman" : k)).map(([k,n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
       <button class="main">Ajouter</button></form></div>`;
 }
 
@@ -866,7 +866,9 @@ document.addEventListener("submit", async e => {
     if(await ecrire("users/" + uid(), {nom, code, role, sexe:sexe})) await noter(`Employé ajouté : ${nom} (${ROLES[role]})`);
   }
   if(f === "fProd"){
-    const p = {nom:$("#pNom").value.trim(), prix:Number($("#pPrix").value)||0, cat:$("#pCat").value};
+    const choix = $("#pCat").value;
+    const p = {nom:$("#pNom").value.trim(), prix:Number($("#pPrix").value)||0, cat:choix === "alcool" ? "barman" : choix};
+    if(choix === "alcool") p.groupe = "Bouteilles";
     if(!p.nom) return;
     e.target.reset();
     await ecrire("produits/" + uid(), p);
