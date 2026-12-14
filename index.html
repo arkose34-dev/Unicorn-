@@ -370,7 +370,7 @@ function calcul(){
 
 function choixDanseuses(){
   const moiDanse = roleActif() === "danseuse";
-  const autres = liste(db.users).filter(([id,u]) => metiers(u).includes("danseuse") && id !== moi);
+  const autres = liste(db.users).filter(([id,u]) => metiers(u).includes("danseuse") && (id !== moi || roleActif() !== "danseuse"));
   return `<div class="row"><span class="grow">Danse</span>
       <button data-mode="solo" class="${aPlusieurs?"":"on"}">Solo</button>
       <button data-mode="groupe" class="${aPlusieurs?"on":""}">À plusieurs</button></div>
@@ -632,7 +632,7 @@ function vueEquipe(){
     ${liste(db.users).filter(([id,u]) => !portee() || id === moi || metiers(u).includes(portee())).map(([id,u]) => `<div class="row" style="flex-wrap:wrap;justify-content:flex-end">
       <div class="grow" style="flex-basis:100%">${esc(u.nom)}<div class="petit">${metiers(u).map(r => titre(r,u.sexe)).join(" + ")} · matricule ${esc(u.code)}</div></div>
       <select data-sexe="${id}" id="sx_${id}" style="width:62px" aria-label="Homme ou femme"><option value="">?</option><option value="h" ${u.sexe === "h" ? "selected" : ""}>H</option><option value="f" ${u.sexe === "f" ? "selected" : ""}>F</option></select>
-      ${db.users[moi].role === "manager" && EMPLOIS.includes(u.role) ? `<select id="r2_${id}" data-role2="${id}" style="width:130px"><option value="">+ 2e métier</option>${EMPLOIS.filter(r => r !== u.role).map(r => `<option value="${r}" ${u.role2 === r ? "selected" : ""}>${titre(r,u.sexe)}</option>`).join("")}</select>` : ""}
+      ${db.users[moi].role === "manager" ? `<select id="r2_${id}" data-role2="${id}" style="width:130px"><option value="">+ 2e métier</option>${EMPLOIS.filter(r => r !== u.role).map(r => `<option value="${r}" ${u.role2 === r ? "selected" : ""}>${titre(r,u.sexe)}</option>`).join("")}</select>` : ""}
       ${id !== moi ? (portee() && u.role2 ? "" : `<button class="del" data-suppr="users/${id}">✕</button>`) : `<button data-act="moncode">Changer mon matricule</button>`}
     </div>`).join("")}</div>
     <div class="card"><h2>Ajouter</h2><form id="fUser">
