@@ -94,7 +94,7 @@ const DEFAUT = {
 
 let db = {users:{},produits:{},ventes:{},fiches:{},ardoises:{},archives:{},journal:{}};
 let semaine = "";
-let dernierTicket = "", metier = "";
+let dernierTicket = "", metier = "", comptoir = "barman";
 let aPlusieurs = false, partenaires = new Set();
 let moi = null, onglet = "compta", panier = {};
 let pret = false;
@@ -234,7 +234,7 @@ function vueApp(){
   if(jobs.length > 1) h += `<div class="row metiers">${jobs.map(r => `<button class="grow ${r === u.role ? "on" : ""}" data-metier="${r}">${titre(r,u.sexe)}</button>`).join("")}</div>`;
   if(sous) h += `<div class="row"><button data-tab="plus">← Retour</button></div>`;
   if(boss){
-    if(onglet === "vente") h += vueSaisie(c ? [c] : ["barman","danseuse","securite"]);
+    if(onglet === "vente") h += c ? vueSaisie([c]) : `<div class="row">${[["barman","🍸 Bar"],["danseuse","💃 Danse"],["securite","🎟️ Entrée"]].map(([k,n]) => `<button class="grow ${comptoir === k ? "on" : ""}" data-comptoir="${k}">${n}</button>`).join("")}</div>` + vueSaisie([comptoir]);
     else if(onglet === "plus") h += `<div class="card menu"><h2>Gestion</h2>${menu.map(([k,n]) => `<button data-tab="${k}">${n}</button>`).join("")}</div>`;
     else if(onglet === "ardoises") h += vueArdoises();
     else if(onglet === "fiches" && ["manager","manager_securite"].includes(u.role)) h += vueFiches();
@@ -581,6 +581,8 @@ document.addEventListener("click", async e => {
   if(!b) return;
   const d = b.dataset;
   if(d.mode){ aPlusieurs = d.mode === "groupe"; if(!aPlusieurs && roleActif() === "danseuse") partenaires.clear(); rendre(); }
+  // on vide la saisie en changeant d'onglet, pour ne rien valider sans le voir
+  if(d.comptoir && d.comptoir !== comptoir){ comptoir = d.comptoir; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); rendre(); }
   if(d.metier){ metier = d.metier; onglet = "compta"; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); rendre(); scrollTo(0,0); }
   if(d.tab){ onglet = d.tab; rendre(); scrollTo(0,0); }
   if(d.act === "corriger"){
@@ -599,7 +601,7 @@ document.addEventListener("click", async e => {
     const texte = decrire(d.suppr);
     if(await ecrire(d.suppr, null)) await noter(texte);
   }
-  if(d.act === "quitter"){ moi = null; metier = ""; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
+  if(d.act === "quitter"){ moi = null; comptoir = "barman"; metier = ""; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
   if(d.act === "valider") await valider();
   if(d.act === "moncode"){
     const c = prompt("Nouveau matricule :")?.trim();
