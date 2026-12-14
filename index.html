@@ -156,16 +156,37 @@ function vueLogin(){
     </form></div>`;
 }
 
+const ROLES = {manager:"Manager général", manager_bar:"Manager barman", manager_danse:"Manager danse", barman:"Barman", danseuse:"Danseuse"};
+const estBoss = r => String(r).startsWith("manager");
+// partie visible : null = tout
+const portee = () => ({manager_bar:"barman", manager_danse:"danseuse"})[db.users[moi]?.role] || null;
+const catLigne = (l, v) => l.cat || (db.users[v.uid]?.role === "danseuse" ? "danseuse" : "barman");
+
+// ne garde que la partie du ticket qui concerne le manager connecté
+function filtrer(liste_v){
+  const c = portee();
+  if(!c) return liste_v;
+  return liste_v.flatMap(([id,v]) => {
+    const lignes = (v.lignes||[]).filter(l => catLigne(l,v) === c);
+    if(!lignes.length) return [];
+    const x = {...v, lignes, total:somLignes(lignes), partiel:lignes.length < v.lignes.length};
+    if(c === "barman"){ delete x.danseuses; delete x.totalDanse; }
+    else { delete x.ardoise; if(x.danseuses) x.totalDanse = x.total; }
+    return [[id,x]];
+  });
+}
+
 function vueApp(){
   const u = db.users[moi];
-  const boss = u.role === "manager";
-  const tabs = boss
+  const boss = estBoss(u.role), c = portee();
+  let tabs = boss
     ? [["compta","Compta"],["vente","Saisir"],["ardoises","Ardoises"],["global","Global"],["semaines","Archives"],["equipe","Équipe"],["prix","Tarifs"]]
     : [["compta","Saisir"],...(u.role === "barman" ? [["ardoises","Ardoises"]] : []),["histo","Mon historique"]];
-  let h = `<div class="row"><span class="grow">${esc(u.nom)} · ${u.role}</span><button data-act="quitter">Déconnexion</button></div>
+  if(c === "danseuse") tabs = tabs.filter(([k]) => k !== "ardoises");
+  let h = `<div class="row"><span class="grow">${esc(u.nom)} · ${ROLES[u.role]||u.role}</span><button data-act="quitter">Déconnexion</button></div>
     <div class="tabs">${tabs.map(([k,n]) => `<button data-tab="${k}" class="${onglet===k?"on":""}">${n}</button>`).join("")}</div>`;
   if(boss){
-    if(onglet === "vente") h += vueSaisie(["barman","danseuse"]);
+    if(onglet === "vente") h += vueSaisie(c ? [c] : ["barman","danseuse"]);
     else if(onglet === "ardoises") h += vueArdoises();
     else if(onglet === "global") h += vueGlobal();
     else if(onglet === "semaines") h += vueSemaines();
@@ -249,7 +270,7 @@ function majTotal(){
 }
 
 function vueArdoises(){
-  const boss = db.users[moi].role === "manager";
+  const boss = estBoss(db.users[moi].role);
   return `<div class="card"><h2>Ardoises en cours</h2>
     ${liste(db.ardoises).map(([id,a]) => `<div class="row">
       <div class="grow">${esc(a.client)}<div class="petit">${reste(id) > 0 ? "Reste" : "Épuisée"}</div></div>
@@ -293,30 +314,30 @@ function resume(v){
 }
 
 function vueCompta(){
-  const v = triees();
+  const v = filtrer(triees());
   return `${resume(v)}
-    <div class="card"><h2>Détail</h2>${v.map(x => ticket(x,true)).join("") || "Aucune vente."}
-    ${v.length ? `<button class="main" data-act="cloturer">Clôturer la semaine</button>` : ""}</div>`;
+    <div class="card"><h2>Détail</h2>${v.map(x => ticket(x, !x[1].partiel)).join("") || "Aucune vente."}
+    ${v.length && !portee() ? `<button class="main" data-act="cloturer">Clôturer la semaine</button>` : ""}</div>`;
 }
 
 // tout depuis le début : semaines archivées + semaine en cours
 function vueGlobal(){
-  const v = [...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)];
+  const v = filtrer([...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)]);
   const dues = liste(db.ardoises).filter(([id]) => reste(id) > 0);
   return `<div class="petit" style="margin-top:12px">Cumul depuis le début, semaine en cours comprise</div>
     ${resume(v)}
-    <div class="card"><h2>Ardoises en cours</h2>${dues.map(([id,a]) => `<div class="row"><span class="grow">${esc(a.client)}</span><b>${argent(reste(id))}</b></div>`).join("") || "Aucune."}</div>`;
+    ${portee() === "danseuse" ? "" : `<div class="card"><h2>Ardoises en cours</h2>${dues.map(([id,a]) => `<div class="row"><span class="grow">${esc(a.client)}</span><b>${argent(reste(id))}</b></div>`).join("") || "Aucune."}</div>`}`;
 }
 
 function vueSemaines(){
   const a = db.archives[semaine];
   if(a){
-    const v = liste(a.ventes).sort((x,y) => y[1].date - x[1].date);
+    const v = filtrer(liste(a.ventes).sort((x,y) => y[1].date - x[1].date));
     return `<div class="row"><button data-semaine="">← Retour</button><span class="grow">Du ${jour(a.debut)} au ${jour(a.fin)}</span></div>
       ${resume(v)}<div class="card"><h2>Détail</h2>${v.map(x => ticket(x,false)).join("")}</div>`;
   }
   return `<div class="card"><h2>Semaines clôturées</h2>${liste(db.archives).sort((x,y) => y[1].fin - x[1].fin).map(([id,a]) => `
-    <div class="row"><button class="grow" data-semaine="${id}">Du ${jour(a.debut)} au ${jour(a.fin)}<br><b>${argent(somme(liste(a.ventes)))}</b></button></div>`).join("") || "Aucune pour le moment."}</div>`;
+    <div class="row"><button class="grow" data-semaine="${id}">Du ${jour(a.debut)} au ${jour(a.fin)}<br><b>${argent(somme(filtrer(liste(a.ventes))))}</b></button></div>`).join("") || "Aucune pour le moment."}</div>`;
 }
 
 // tout part en une seule écriture : archivé et remis à zéro, ou rien du tout
@@ -345,6 +366,7 @@ async function cloturer(){
 
 // quantités vendues au bar (hors livraison), de la plus bue à la moins bue
 function vueTop(v){
+  if(portee() === "danseuse") return "";
   const q = {};
   v.forEach(([,x]) => (x.lignes||[]).forEach(l => {
     if(l.cat === "barman" && l.nom !== "Livraison") q[l.nom] = (q[l.nom]||0) + l.qte;
@@ -357,27 +379,27 @@ function vueTop(v){
 
 function vueEquipe(){
   return `<div class="card"><h2>Employés</h2>
-    ${liste(db.users).map(([id,u]) => `<div class="row">
-      <div class="grow">${esc(u.nom)}<div class="petit">${u.role} · matricule ${esc(u.code)}</div></div>
+    ${liste(db.users).filter(([id,u]) => !portee() || id === moi || u.role === portee()).map(([id,u]) => `<div class="row">
+      <div class="grow">${esc(u.nom)}<div class="petit">${ROLES[u.role]||u.role} · matricule ${esc(u.code)}</div></div>
       ${id !== moi ? `<button class="del" data-suppr="users/${id}">✕</button>` : `<button data-act="moncode">Changer mon matricule</button>`}
     </div>`).join("")}</div>
     <div class="card"><h2>Ajouter</h2><form id="fUser">
       <div class="row"><input id="uNom" placeholder="Prénom Nom (in game)" required></div>
       <div class="row"><input id="uCode" placeholder="Matricule" required></div>
-      <div class="row"><select id="uRole"><option value="barman">Barman</option><option value="danseuse">Danseuse</option><option value="manager">Manager</option></select></div>
+      <div class="row"><select id="uRole">${(portee() ? [portee()] : ["barman","danseuse","manager_bar","manager_danse","manager"]).map(r => `<option value="${r}">${ROLES[r]}</option>`).join("")}</select></div>
       <button class="main">Ajouter</button></form></div>`;
 }
 
 function vuePrix(){
   return `<div class="card"><h2>Tarifs</h2>
-    ${liste(db.produits).map(([id,p]) => `<div class="row">
+    ${liste(db.produits).filter(([,p]) => !portee() || p.cat === portee()).map(([id,p]) => `<div class="row">
       <div class="grow">${esc(p.nom)}<div class="petit">${p.cat}</div></div>
       <input class="qte" id="px_${id}" data-prix="${id}" type="number" min="0" value="${p.prix}">
       <button class="del" data-suppr="produits/${id}">✕</button></div>`).join("")}</div>
     <div class="card"><h2>Ajouter</h2><form id="fProd">
       <div class="row"><input id="pNom" placeholder="Nom (bouteille, danse...)" required></div>
       <div class="row"><input id="pPrix" type="number" min="0" placeholder="Prix en $" required></div>
-      <div class="row"><select id="pCat"><option value="barman">Bar</option><option value="danseuse">Danse</option></select></div>
+      <div class="row"><select id="pCat">${portee() !== "danseuse" ? `<option value="barman">Bar</option>` : ""}${portee() !== "barman" ? `<option value="danseuse">Danse</option>` : ""}</select></div>
       <button class="main">Ajouter</button></form></div>`;
 }
 
