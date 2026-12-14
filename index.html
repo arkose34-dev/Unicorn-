@@ -47,6 +47,9 @@ nav button{flex:1;border:0;background:none;font-size:.72rem;padding:4px;color:#b
 nav button span{display:block;font-size:1.35rem}
 nav button.on{background:#3a1c35;color:#ff8cc4}
 .menu button{width:100%;text-align:left;margin:4px 0}
+.voile{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+.voile .card{width:100%;max-width:340px;max-height:90vh;overflow:auto}
+.voile .row{border:0;padding:0}
 </style>
 </head>
 <body>
@@ -105,6 +108,28 @@ const argent = n => Number(n).toLocaleString("fr-FR") + " $";
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
 const liste = o => Object.entries(o || {});
 
+/* ====== Fenêtres intégrées (le téléphone en jeu bloque celles du navigateur) ====== */
+function fenetre(texte, {champ = false, annuler = true} = {}){
+  return new Promise(fin => {
+    const f = document.createElement("div");
+    f.className = "voile";
+    f.innerHTML = `<div class="card"><div style="white-space:pre-line;margin-bottom:12px">${esc(texte)}</div>
+      ${champ ? `<div class="row"><input></div>` : ""}
+      <div class="row">${annuler ? `<button type="button" class="grow" data-non>Annuler</button>` : ""}<button type="button" class="main grow" data-oui>OK</button></div></div>`;
+    f.addEventListener("click", e => {
+      e.stopPropagation();
+      const oui = e.target.closest("[data-oui]"), non = e.target.closest("[data-non]");
+      if(!oui && !non) return;
+      const rep = champ ? (oui ? f.querySelector("input").value : null) : !!oui;
+      f.remove(); fin(rep);
+    });
+    document.body.appendChild(f);
+  });
+}
+const confirmer = t => fenetre(t);
+const saisir = t => fenetre(t, {champ:true});
+const avertir = t => fenetre(t, {annuler:false});
+
 /* ====== DONNÉES ====== */
 function normaliser(d){
   return {users:d.users||{}, produits:d.produits||{}, ventes:d.ventes||{}, fiches:d.fiches||{}, ardoises:d.ardoises||{}, archives:d.archives||{}, journal:d.journal||{}};
@@ -160,7 +185,7 @@ async function ecrire(chemin, valeur){
     await charger();
     return true;
   }catch(e){
-    alert("Erreur : pas enregistré, réessaie.");
+    avertir("Erreur : pas enregistré, réessaie.");
     return false;
   }
 }
@@ -476,7 +501,7 @@ async function cloturer(){
     const r = await fetch(BASE + "/unicorn.json", {method:"PATCH", body:JSON.stringify(maj)});
     if(!r.ok) throw new Error(r.status);
     await charger();
-  }catch(e){ alert("Clôture non enregistrée, réessaie."); }
+  }catch(e){ avertir("Clôture non enregistrée, réessaie."); }
 }
 
 // quantités vendues au bar (hors livraison), de la plus bue à la moins bue
@@ -531,25 +556,25 @@ async function ajouterArdoise(m){
     if(!r.ok) throw new Error(r.status);
     await charger();
     return true;
-  }catch(e){ alert("Ajout non enregistré, vérifie l'ardoise avant de recommencer."); }
+  }catch(e){ avertir("Ajout non enregistré, vérifie l'ardoise avant de recommencer."); }
 }
 async function valider(){
   if(envoi) return;
   envoi = true;
   try{
     // on relit la base pour avoir le bon reste si un collègue vient de servir
-    if(!await charger()) return alert("Connexion impossible, rien n'a été enregistré.");
+    if(!await charger()) return avertir("Connexion impossible, rien n'a été enregistré.");
     if(!moi) return;
     const c = calcul(), u = db.users[moi];
-    if(!c.lignes.length) return alert("Rentre au moins une quantité.");
+    if(!c.lignes.length) return avertir("Rentre au moins une quantité.");
     const totalDanse = somLignes(c.lignes.filter(l => l.cat === "danseuse")), qui = totalDanse ? participantes() : [];
     if(totalDanse){
-      if(!qui.length) return alert("Choisis au moins une personne.");
-      if(aPlusieurs && qui.length < 2) return alert("Coche au moins deux personnes, ou choisis Solo.");
-      if(!aPlusieurs && qui.length > 1) return alert("En solo, une seule personne.");
+      if(!qui.length) return avertir("Choisis au moins une personne.");
+      if(aPlusieurs && qui.length < 2) return avertir("Coche au moins deux personnes, ou choisis Solo.");
+      if(!aPlusieurs && qui.length > 1) return avertir("En solo, une seule personne.");
     }
     const txt = c.id ? `\nDéduit de l'ardoise : ${argent(c.surArdoise)}\nÀ encaisser : ${argent(c.aPayer)}` : "";
-    if(!confirm(`Valider ${argent(c.total)} ?${txt}`)) return;
+    if(!await confirmer(`Valider ${argent(c.total)} ?${txt}`)) return;
     const vente = {uid:moi, nom:u.nom, lignes:c.lignes, total:c.total, date:Date.now()};
     if(c.id) Object.assign(vente, {ardoise:c.id, surArdoise:c.surArdoise});
     if(totalDanse) Object.assign(vente, {danseuses:qui, totalDanse});
@@ -586,7 +611,7 @@ document.addEventListener("click", async e => {
   if(d.metier){ metier = d.metier; onglet = "compta"; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); rendre(); scrollTo(0,0); }
   if(d.tab){ onglet = d.tab; rendre(); scrollTo(0,0); }
   if(d.act === "corriger"){
-    const t = prompt("Montant réel de l'ardoise :");
+    const t = await saisir("Montant réel de l'ardoise :");
     if(t !== null && t.trim() !== "" && Number(t) >= 0 && await charger()){
       const autres = depose() - (db.ardoises.bar?.montant || 0);
       const avant = solde();
@@ -594,21 +619,21 @@ document.addEventListener("click", async e => {
         await noter(`Ardoise corrigée : ${argent(avant)} → ${argent(solde())}`);
     }
   }
-  if(d.act === "copier") navigator.clipboard.writeText(dernierTicket).then(() => b.textContent = "Copié ✔", () => alert(dernierTicket));
+  if(d.act === "copier") navigator.clipboard.writeText(dernierTicket).then(() => b.textContent = "Copié ✔", () => avertir(dernierTicket));
   if(d.plus) mettreQte(d.plus, (panier[d.plus]||0) + 1);
   if(d.moins) mettreQte(d.moins, (panier[d.moins]||0) - 1);
-  if(d.suppr && confirm("Supprimer ?")){
+  if(d.suppr && await confirmer("Supprimer ?")){
     const texte = decrire(d.suppr);
     if(await ecrire(d.suppr, null)) await noter(texte);
   }
   if(d.act === "quitter"){ moi = null; comptoir = "barman"; metier = ""; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
   if(d.act === "valider") await valider();
   if(d.act === "moncode"){
-    const c = prompt("Nouveau matricule :")?.trim();
+    const c = (await saisir("Nouveau matricule :"))?.trim();
     if(c) await ecrire("users/" + moi, {...db.users[moi], code:c});
   }
   if(d.semaine !== undefined){ semaine = d.semaine; rendre(); }
-  if(d.act === "cloturer" && confirm("Clôturer la semaine ? Elle sera rangée dans les Archives.")){
+  if(d.act === "cloturer" && await confirmer("Clôturer la semaine ? Elle sera rangée dans les Archives.")){
     await cloturer();
     if(!liste(db.ventes).length) await noter("Semaine clôturée");
   }
@@ -651,7 +676,7 @@ document.addEventListener("submit", async e => {
     if(!await charger()) return;
     const nom = $("#lNom").value.trim().replace(/\s+/g," ").toLowerCase(), code = $("#lCode").value.trim();
     const t = liste(db.users).find(([,u]) => u.nom.toLowerCase() === nom && String(u.code) === code);
-    if(!t) return alert("Nom ou matricule incorrect.");
+    if(!t) return avertir("Nom ou matricule incorrect.");
     moi = t[0]; onglet = "compta"; rendre();
   }
   if(f === "fArdoise"){
@@ -675,7 +700,7 @@ document.addEventListener("submit", async e => {
     const sexe = $("#uSexe").value;
     const nom = $("#uNom").value.trim().replace(/\s+/g," "), code = $("#uCode").value.trim(), role = $("#uRole").value;
     if(!nom || !code) return;
-    if(liste(db.users).some(([,u]) => u.nom.toLowerCase() === nom.toLowerCase())) return alert("Ce nom existe déjà.");
+    if(liste(db.users).some(([,u]) => u.nom.toLowerCase() === nom.toLowerCase())) return avertir("Ce nom existe déjà.");
     e.target.reset();
     if(await ecrire("users/" + uid(), {nom, code, role, sexe:sexe})) await noter(`Employé ajouté : ${nom} (${ROLES[role]})`);
   }
