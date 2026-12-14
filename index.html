@@ -5,23 +5,47 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Unicorn - Compta</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:system-ui,sans-serif;background:#120b1c;color:#f4eefc;padding:16px;max-width:640px;margin:auto}
-h1{color:#ff4fa3;margin-bottom:4px}
-h2{font-size:1.05rem;margin-bottom:10px;color:#c9a6ff}
-.card{background:#1e1430;border:1px solid #35244f;border-radius:14px;padding:14px;margin:12px 0}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,sans-serif;background:radial-gradient(circle at 50% -10%,#3a0f2e,#0e0912 60%) fixed,#0e0912;color:#fbf3e6;padding:14px 14px 230px;max-width:640px;margin:auto}
+h1{font:italic 700 2rem Georgia,serif;color:#f3c66b;text-align:center}
+h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.12em;color:#ff6fb5;margin:4px 0 10px}
+#etat{text-align:center;margin-bottom:8px}
+.card{background:#1b1220;border:1px solid #4a2b42;border-radius:18px;padding:14px;margin:12px 0}
 .row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.card>.row{border-bottom:1px solid #2e1c30;padding-bottom:8px}
+.card>.row:last-child,form .row{border:0;padding:0}
 .row .grow{flex:1;min-width:0}
-input,select,button{font:inherit;border-radius:10px;border:1px solid #4a346d;background:#160f24;color:#fff;padding:10px;min-width:0}
+input,select,button{font:inherit;border-radius:12px;border:1px solid #573452;background:#120b16;color:#fbf3e6;padding:12px;min-width:0;min-height:46px}
 input,select{width:100%}
+input[type=checkbox]{width:22px;min-height:22px;accent-color:#ff4fa3}
 input.qte{width:80px;text-align:center}
-button{cursor:pointer;background:#2c1d45}
-button.main{background:#ff4fa3;border:0;font-weight:700;width:100%}
-button.on{background:#7b3fe4}
+button{cursor:pointer;background:#2b1a30}
+button:active{transform:scale(.97)}
+button.main{background:linear-gradient(135deg,#f7d585,#d99b3d);color:#2a1606;border:0;font-weight:800;width:100%}
+button.on{background:#ff4fa3;border-color:#ff4fa3;color:#2a0617;font-weight:700}
 button.del{color:#ff8a8a}
-.total{font-size:1.8rem;font-weight:800;text-align:center;margin:10px 0;color:#7dffb0}
-.petit{font-size:.82rem;color:#a996c4}
-.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.total{font-size:2rem;font-weight:800;text-align:center;margin:6px 0;color:#f7d585}
+.petit{font-size:.8rem;color:#b79bb4}
+.entete{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.entete b{display:block}
+.entete button{min-height:38px;padding:6px 12px;font-size:.85rem}
+.grille{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tuile{background:#1b1220;border:1px solid #4a2b42;border-radius:16px;overflow:hidden;display:flex;flex-direction:column}
+.tuile.prise{border-color:#f3c66b;background:#2a1a22}
+.tuile .ajout{border:0;border-radius:0;background:none;text-align:left;flex:1;min-height:88px}
+.tuile .ajout b{display:block;line-height:1.2}
+.tuile .prix{color:#f7d585;font-weight:700;display:block;margin-top:4px}
+.compteur{display:grid;grid-template-columns:46px 1fr 46px;gap:4px;padding:6px}
+.compteur input{padding:4px;text-align:center;font-weight:800;font-size:1.1rem}
+.compteur button{padding:0;font-size:1.3rem}
+.barre{position:fixed;left:0;right:0;bottom:66px;max-width:640px;margin:auto;background:#24162a;border-top:2px solid #f3c66b;padding:10px 14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;align-items:center}
+.barre .total{margin:0;text-align:left;font-size:1.6rem}
+.barre #detail{grid-column:1/-1;order:-1}
+nav{position:fixed;left:0;right:0;bottom:0;max-width:640px;margin:auto;display:flex;background:#150d19;border-top:1px solid #4a2b42;padding:4px}
+nav button{flex:1;border:0;background:none;font-size:.72rem;padding:4px;color:#b79bb4;min-height:56px}
+nav button span{display:block;font-size:1.35rem}
+nav button.on{background:#3a1c35;color:#ff8cc4}
+.menu button{width:100%;text-align:left;margin:4px 0}
 </style>
 </head>
 <body>
@@ -60,10 +84,11 @@ const DEFAUT = {
   },
   ventes:{},
   ardoises:{},
-  archives:{}
+  archives:{},
+  journal:{}
 };
 
-let db = {users:{},produits:{},ventes:{},ardoises:{},archives:{}};
+let db = {users:{},produits:{},ventes:{},ardoises:{},archives:{},journal:{}};
 let semaine = "";
 let dernierTicket = "";
 let aPlusieurs = false, partenaires = new Set();
@@ -78,7 +103,7 @@ const liste = o => Object.entries(o || {});
 
 /* ====== DONNÉES ====== */
 function normaliser(d){
-  return {users:d.users||{}, produits:d.produits||{}, ventes:d.ventes||{}, ardoises:d.ardoises||{}, archives:d.archives||{}};
+  return {users:d.users||{}, produits:d.produits||{}, ventes:d.ventes||{}, ardoises:d.ardoises||{}, archives:d.archives||{}, journal:d.journal||{}};
 }
 
 const etat = t => $("#etat").textContent = t;
@@ -141,18 +166,18 @@ function rendre(){
 
   for(const [id,v] of Object.entries(saisie)){
     const e = document.getElementById(id);
-    if(e) e.value = v;
+    if(e && !e.dataset.qte) e.value = v;
   }
   if(actif) document.getElementById(actif)?.focus();
   majTotal();
 }
 
 function vueLogin(){
-  return `<div class="card"><h2>Connexion</h2>
+  return `<div class="card" style="margin-top:40px"><h2>Connexion</h2>
     <form id="fLogin">
-      <div class="row"><input id="lNom" placeholder="Prénom Nom (in game)" required></div>
+      <div class="row"><input id="lNom" placeholder="Prénom Nom (in game)" autocomplete="username" required></div>
       <div class="row"><input id="lCode" placeholder="Matricule" required></div>
-      <button class="main">Se connecter</button>
+      <button class="main">Entrer au Unicorn</button>
     </form></div>`;
 }
 
@@ -176,52 +201,70 @@ function filtrer(liste_v){
   });
 }
 
+const ICONES = {accueil:"📊",vente:"🍸",ardoises:"💰",plus:"☰",histo:"🧾"};
+
 function vueApp(){
   const u = db.users[moi];
   const boss = estBoss(u.role), c = portee();
-  let tabs = boss
-    ? [["compta","Compta"],["vente","Saisir"],["ardoises","Ardoises"],["global","Global"],["semaines","Archives"],["equipe","Équipe"],["prix","Tarifs"]]
-    : [["compta","Saisir"],...(u.role === "barman" ? [["ardoises","Ardoises"]] : []),["histo","Mon historique"]];
-  if(c === "danseuse") tabs = tabs.filter(([k]) => k !== "ardoises");
-  let h = `<div class="row"><span class="grow">${esc(u.nom)} · ${ROLES[u.role]||u.role}</span><button data-act="quitter">Déconnexion</button></div>
-    <div class="tabs">${tabs.map(([k,n]) => `<button data-tab="${k}" class="${onglet===k?"on":""}">${n}</button>`).join("")}</div>`;
+  let barre = boss
+    ? [["compta","accueil","Semaine"],["vente","vente","Saisir"],["ardoises","ardoises","Ardoise"],["plus","plus","Plus"]]
+    : [["compta","vente","Saisir"],...(u.role === "barman" ? [["ardoises","ardoises","Ardoise"]] : []),["histo","histo","Mes ventes"]];
+  if(c === "danseuse") barre = barre.filter(([k]) => k !== "ardoises");
+  const menu = [["global","🌍 Global (depuis le début)"],["semaines","🗂️ Archives des semaines"],["equipe","👥 Équipe"],["prix","🏷️ Tarifs"],...(u.role === "manager" ? [["journal","📜 Journal"]] : [])];
+  const sous = boss && menu.some(([k]) => k === onglet);
+  let h = `<div class="entete"><div><b>${esc(u.nom)}</b><span class="petit">${ROLES[u.role]||u.role}</span></div><button data-act="quitter">Déconnexion</button></div>`;
+  if(sous) h += `<div class="row"><button data-tab="plus">← Retour</button></div>`;
   if(boss){
     if(onglet === "vente") h += vueSaisie(c ? [c] : ["barman","danseuse"]);
+    else if(onglet === "plus") h += `<div class="card menu"><h2>Gestion</h2>${menu.map(([k,n]) => `<button data-tab="${k}">${n}</button>`).join("")}</div>`;
     else if(onglet === "ardoises") h += vueArdoises();
     else if(onglet === "global") h += vueGlobal();
     else if(onglet === "semaines") h += vueSemaines();
+    else if(onglet === "journal" && u.role === "manager") h += vueJournal();
     else if(onglet === "equipe") h += vueEquipe();
     else if(onglet === "prix") h += vuePrix();
     else h += vueCompta();
   } else {
     h += onglet === "histo" ? vueHisto(moi) : onglet === "ardoises" && u.role === "barman" ? vueArdoises() : vueSaisie([u.role]);
   }
-  return h;
+  return h + `<nav>${barre.map(([k,i,n]) => `<button data-tab="${k}" class="${onglet===k || (sous && k==="plus") ? "on" : ""}"><span>${ICONES[i]}</span>${n}</button>`).join("")}</nav>`;
+}
+
+function tuile([id,p]){
+  const [, nom, sorte] = p.nom.match(/^(.*?)(?:\s*\((.*)\))?$/);
+  return `<div class="tuile ${panier[id] ? "prise" : ""}">
+    <button class="ajout" data-plus="${id}"><b>${esc(nom.replace(/^(Carré VIP|Scène) - /,""))}</b>${sorte ? `<span class="petit">${esc(sorte)}</span>` : ""}<span class="prix">${argent(p.prix)}</span></button>
+    <div class="compteur"><button data-moins="${id}">−</button>
+      <input id="q_${id}" data-qte="${id}" type="number" inputmode="numeric" min="0" value="${panier[id]||""}" placeholder="0">
+      <button data-plus="${id}">+</button></div></div>`;
 }
 
 function vueSaisie(cats){
-  const lignes = liste(db.produits).filter(([,p]) => cats.includes(p.cat)).map(([id,p]) => `
-    <div class="row">
-      <div class="grow">${esc(p.nom)}<div class="petit">${argent(p.prix)}</div></div>
-      <button data-moins="${id}">−</button>
-      <input class="qte" id="q_${id}" data-qte="${id}" type="number" inputmode="numeric" min="0" value="${panier[id]||""}" placeholder="0">
-      <button data-plus="${id}">+</button>
-    </div>`).join("");
-  return `<div class="card"><h2>Nouvelle saisie</h2>${lignes || "Aucun tarif."}
-    ${cats.includes("barman") && liste(db.ardoises).some(([id]) => reste(id) > 0) ? `<div class="row"><select id="choixArdoise">
-      <option value="">Paiement direct (sans ardoise)</option>
-      ${liste(db.ardoises).filter(([id]) => reste(id) > 0).map(([id,a]) => `<option value="${id}">Ardoise ${esc(a.client)} — reste ${argent(reste(id))}</option>`).join("")}
+  const prods = liste(db.produits).filter(([,p]) => cats.includes(p.cat));
+  const rayons = [
+    ["Cocktails", p => p.cat === "barman" && p.groupe === "Bouteilles"],
+    ["Softs, snacks et extras", p => p.cat === "barman" && p.groupe !== "Bouteilles"],
+    ["Carrés VIP", p => p.cat === "danseuse" && p.nom.startsWith("Carré")],
+    ["Scène et danses", p => p.cat === "danseuse" && !p.nom.startsWith("Carré")]
+  ].map(([titre, test]) => {
+    const l = prods.filter(([,p]) => test(p));
+    return l.length ? `<h2 style="margin-top:16px">${titre}</h2><div class="grille">${l.map(tuile).join("")}</div>` : "";
+  }).join("");
+  return `${cats.includes("barman") && solde() > 0 ? `<div class="card"><h2>Paiement</h2><select id="choixArdoise">
+      <option value="bar">Sur l'ardoise (reste ${argent(solde())})</option>
+      <option value="">Le client paie direct</option>
     </select></div>` : ""}
-    ${cats.includes("danseuse") ? choixDanseuses() : ""}
-    <div class="total" id="total"></div>
-    <div class="petit" id="detail"></div>
-    <button class="main" data-act="valider">Valider</button></div>
-    ${dernierTicket ? `<div class="card"><h2>Ticket pour Discord</h2><div style="white-space:pre-line">${esc(dernierTicket)}</div>
-      <div class="row"><button class="main" data-act="copier">Copier</button></div></div>` : ""}`;
+    ${cats.includes("danseuse") ? `<div class="card">${choixDanseuses()}</div>` : ""}
+    ${dernierTicket ? `<div class="card"><h2>✅ Enregistré</h2><div style="white-space:pre-line">${esc(dernierTicket)}</div>
+      <div class="row"><button class="main" data-act="copier">Copier pour Discord</button></div></div>` : ""}
+    ${rayons || "Aucun tarif."}
+    <div class="barre"><div class="petit" id="detail"></div><div class="total" id="total"></div>
+      <button class="main" data-act="valider">Valider</button></div>`;
 }
 
-const reste = id => !db.ardoises[id] ? 0 : db.ardoises[id].montant
-  - liste(db.ventes).reduce((t,[,v]) => t + (v.ardoise === id ? v.surArdoise : 0), 0);
+const depose = () => liste(db.ardoises).reduce((t,[,a]) => t + (a.montant||0), 0);
+const consomme = () => liste(db.ventes).reduce((t,[,v]) => t + (v.surArdoise||0), 0);
+const solde = () => depose() - consomme();
 const lignesPanier = () => liste(panier).filter(([id,q]) => q > 0 && db.produits[id])
   .map(([id,q]) => ({nom:db.produits[id].nom, prix:db.produits[id].prix, qte:q, cat:db.produits[id].cat, groupe:db.produits[id].groupe||null}));
 const somLignes = l => l.reduce((t,x) => t + x.prix*x.qte, 0);
@@ -229,7 +272,7 @@ const somLignes = l => l.reduce((t,x) => t + x.prix*x.qte, 0);
 function calcul(){
   const lignes = lignesPanier(), total = somLignes(lignes);
   const id = document.getElementById("choixArdoise")?.value || "";
-  const surArdoise = id ? Math.max(0, Math.min(reste(id), somLignes(lignes.filter(l => l.cat === "barman")))) : 0;
+  const surArdoise = id ? Math.max(0, Math.min(solde(), somLignes(lignes.filter(l => l.cat === "barman")))) : 0;
   return {lignes, total, id, surArdoise, aPayer: total - surArdoise};
 }
 
@@ -262,32 +305,27 @@ function parts(v){
 }
 
 function majTotal(){
+  document.querySelectorAll("[data-qte]").forEach(e => e.closest(".tuile").classList.toggle("prise", panier[e.dataset.qte] > 0));
   const t = $("#total");
   if(!t) return;
   const c = calcul();
   t.textContent = argent(c.total);
-  $("#detail").textContent = c.id ? `Déduit de l'ardoise : ${argent(c.surArdoise)} · À encaisser : ${argent(c.aPayer)} · Restera : ${argent(reste(c.id) - c.surArdoise)}` : "";
+  $("#detail").textContent = c.id && c.total ? `Déduit de l'ardoise : ${argent(c.surArdoise)} · À encaisser : ${argent(c.aPayer)} · Restera : ${argent(solde() - c.surArdoise)}` : "";
 }
 
 function vueArdoises(){
   const boss = estBoss(db.users[moi].role);
-  return `<div class="card"><h2>Ardoises en cours</h2>
-    ${liste(db.ardoises).map(([id,a]) => `<div class="row">
-      <div class="grow">${esc(a.client)}<div class="petit">${reste(id) > 0 ? "Reste" : "Épuisée"}</div></div>
-      <b>${argent(reste(id))}</b>
-      <button data-recharge="${id}">+</button>
-      ${boss ? `<button class="del" data-suppr="ardoises/${id}">✕</button>` : ""}
-    </div>`).join("") || "Aucune ardoise."}</div>
-    <div class="card"><h2>Nouvelle ardoise</h2><form id="fArdoise">
-      <div class="row"><input id="aClient" placeholder="Nom du client" required></div>
-      <div class="row"><input id="aMontant" type="number" min="1" placeholder="Montant déposé en $" required></div>
-      <button class="main">Ouvrir l'ardoise</button></form></div>`;
+  return `<div class="card"><h2>Ardoise du bar</h2><div class="total">${argent(solde())}</div>
+    <form id="fArdoise">
+      <div class="row"><input id="aMontant" type="number" inputmode="numeric" min="1" placeholder="Montant à ajouter en $" required></div>
+      <button class="main">Ajouter à l'ardoise</button></form>
+    ${boss ? `<div class="row"><button class="grow" data-act="corriger">Corriger le montant</button></div>` : ""}</div>`;
 }
 
 function ticket([id,v], supprimable){
   return `<div class="row">
     <div class="grow">${esc(v.nom)} — <b>${argent(v.total)}</b>
-      <div class="petit">${new Date(v.date).toLocaleString("fr-FR")}<br>${(v.lignes||[]).map(l => `${l.qte} × ${esc(l.nom)}`).join(", ")}${v.danseuses?.length > 1 ? `<br>À ${v.danseuses.length} : ${v.danseuses.map(x => esc(x.nom)).join(", ")}` : ""}${v.ardoise ? `<br>Ardoise ${esc(v.client)} : -${argent(v.surArdoise)}` : ""}</div>
+      <div class="petit">${new Date(v.date).toLocaleString("fr-FR")}<br>${(v.lignes||[]).map(l => `${l.qte} × ${esc(l.nom)}`).join(", ")}${v.danseuses?.length > 1 ? `<br>À ${v.danseuses.length} : ${v.danseuses.map(x => esc(x.nom)).join(", ")}` : ""}${v.ardoise ? `<br>Ardoise : -${argent(v.surArdoise)}` : ""}</div>
     </div>
     ${supprimable ? `<button class="del" data-suppr="ventes/${id}">✕</button>` : ""}
   </div>`;
@@ -323,10 +361,27 @@ function vueCompta(){
 // tout depuis le début : semaines archivées + semaine en cours
 function vueGlobal(){
   const v = filtrer([...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)]);
-  const dues = liste(db.ardoises).filter(([id]) => reste(id) > 0);
   return `<div class="petit" style="margin-top:12px">Cumul depuis le début, semaine en cours comprise</div>
     ${resume(v)}
-    ${portee() === "danseuse" ? "" : `<div class="card"><h2>Ardoises en cours</h2>${dues.map(([id,a]) => `<div class="row"><span class="grow">${esc(a.client)}</span><b>${argent(reste(id))}</b></div>`).join("") || "Aucune."}</div>`}`;
+    ${portee() === "danseuse" ? "" : `<div class="card"><h2>Ardoise du bar</h2><div class="total">${argent(solde())}</div></div>`}`;
+}
+
+// journal des actions sensibles (jamais effacé par la clôture)
+const noter = texte => ecrire("journal/" + uid(), {date:Date.now(), nom:db.users[moi]?.nom || "?", texte});
+
+function vueJournal(){
+  const j = liste(db.journal).sort((a,b) => b[1].date - a[1].date);
+  return `<div class="card"><h2>Journal</h2>${j.map(([,x]) => `<div class="row"><div class="grow">${esc(x.texte)}
+    <div class="petit">${esc(x.nom)} · ${new Date(x.date).toLocaleString("fr-FR")}</div></div></div>`).join("") || "Rien pour le moment."}</div>`;
+}
+
+// ce qu'on est en train de supprimer, en clair
+function decrire(chemin){
+  const [table, id] = chemin.split("/"), x = db[table]?.[id];
+  if(!x) return chemin;
+  if(table === "ventes") return `Ticket supprimé : ${x.nom}, ${argent(x.total)} (${(x.lignes||[]).map(l => `${l.qte} × ${l.nom}`).join(", ")})`;
+  if(table === "users") return `Employé supprimé : ${x.nom} (${ROLES[x.role]||x.role})`;
+  return `Tarif supprimé : ${x.nom} (${argent(x.prix)})`;
 }
 
 function vueSemaines(){
@@ -349,10 +404,12 @@ async function cloturer(){
   const archive = {debut:Math.min(...dates), fin:Date.now(), ventes:Object.fromEntries(v)};
   const maj = {["archives/" + id]:archive};
   v.forEach(([k]) => maj["ventes/" + k] = null);
-  liste(db.ardoises).forEach(([k]) => maj[`ardoises/${k}/montant`] = reste(k));
+  const report = solde();
+  liste(db.ardoises).forEach(([k]) => { if(k !== "bar") maj["ardoises/" + k] = null; });
+  maj["ardoises/bar"] = {montant:report};
   if(!BASE){
     db.archives[id] = archive;
-    liste(db.ardoises).forEach(([k,a]) => a.montant = maj[`ardoises/${k}/montant`]);
+    db.ardoises = {bar:{montant:report}};
     db.ventes = {};
     try{ localStorage.setItem("unicorn4", JSON.stringify(db)); }catch(e){}
     return rendre();
@@ -405,6 +462,15 @@ function vuePrix(){
 
 /* ====== ACTIONS ====== */
 let envoi = false, envoiEnCours = null;
+async function ajouterArdoise(m){
+  if(!BASE) return ecrire("ardoises/bar", {montant:(db.ardoises.bar?.montant || 0) + m});
+  try{
+    const r = await fetch(BASE + "/unicorn/ardoises/bar.json", {method:"PATCH", body:JSON.stringify({montant:{".sv":{increment:m}}})});
+    if(!r.ok) throw new Error(r.status);
+    await charger();
+    return true;
+  }catch(e){ alert("Ajout non enregistré, vérifie l'ardoise avant de recommencer."); }
+}
 async function valider(){
   if(envoi) return;
   envoi = true;
@@ -423,7 +489,7 @@ async function valider(){
     const txt = c.id ? `\nDéduit de l'ardoise : ${argent(c.surArdoise)}\nÀ encaisser : ${argent(c.aPayer)}` : "";
     if(!confirm(`Valider ${argent(c.total)} ?${txt}`)) return;
     const vente = {uid:moi, nom:u.nom, lignes:c.lignes, total:c.total, date:Date.now()};
-    if(c.id) Object.assign(vente, {ardoise:c.id, client:db.ardoises[c.id].client, surArdoise:c.surArdoise});
+    if(c.id) Object.assign(vente, {ardoise:c.id, surArdoise:c.surArdoise});
     if(totalDanse) Object.assign(vente, {danseuses:qui, totalDanse});
     const cle = moi + c.id + JSON.stringify([c.lignes, qui]);
     if(envoiEnCours?.cle !== cle) envoiEnCours = {cle, id:uid()};
@@ -434,7 +500,7 @@ async function valider(){
     const groupes = {};
     c.lignes.forEach(l => groupes[l.groupe||l.nom] = (groupes[l.groupe||l.nom]||0) + l.qte);
     dernierTicket = Object.entries(groupes).map(([n,q]) => `${q} ${n}`).join("\n")
-      + (c.id ? `\nNouvelle ardoise : ${argent(reste(c.id))}` : `\nTotal : ${argent(c.total)}`)
+      + (c.id ? `\nNouvelle ardoise : ${argent(solde())}` : `\nTotal : ${argent(c.total)}`)
       + (c.id && c.aPayer ? `\nÀ encaisser : ${argent(c.aPayer)}` : "")
       + (qui.length > 1 ? `\nDanse avec : ${qui.map(x => x.nom).join(", ")}` : "");
     rendre();
@@ -453,15 +519,23 @@ document.addEventListener("click", async e => {
   if(!b) return;
   const d = b.dataset;
   if(d.mode){ aPlusieurs = d.mode === "groupe"; if(!aPlusieurs && db.users[moi].role === "danseuse") partenaires.clear(); rendre(); }
-  if(d.tab){ onglet = d.tab; rendre(); }
-  if(d.recharge){
-    const m = Math.floor(Number(prompt("Montant à ajouter :")));
-    if(m > 0 && await charger()) await ecrire("ardoises/" + d.recharge, {...db.ardoises[d.recharge], montant:db.ardoises[d.recharge].montant + m});
+  if(d.tab){ onglet = d.tab; rendre(); scrollTo(0,0); }
+  if(d.act === "corriger"){
+    const t = prompt("Montant réel de l'ardoise :");
+    if(t !== null && t.trim() !== "" && Number(t) >= 0 && await charger()){
+      const autres = depose() - (db.ardoises.bar?.montant || 0);
+      const avant = solde();
+      if(await ecrire("ardoises/bar", {montant:Math.floor(Number(t)) + consomme() - autres}))
+        await noter(`Ardoise corrigée : ${argent(avant)} → ${argent(solde())}`);
+    }
   }
   if(d.act === "copier") navigator.clipboard.writeText(dernierTicket).then(() => b.textContent = "Copié ✔", () => alert(dernierTicket));
   if(d.plus) mettreQte(d.plus, (panier[d.plus]||0) + 1);
   if(d.moins) mettreQte(d.moins, (panier[d.moins]||0) - 1);
-  if(d.suppr && confirm("Supprimer ?")) await ecrire(d.suppr, null);
+  if(d.suppr && confirm("Supprimer ?")){
+    const texte = decrire(d.suppr);
+    if(await ecrire(d.suppr, null)) await noter(texte);
+  }
   if(d.act === "quitter"){ moi = null; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
   if(d.act === "valider") await valider();
   if(d.act === "moncode"){
@@ -469,7 +543,10 @@ document.addEventListener("click", async e => {
     if(c) await ecrire("users/" + moi, {...db.users[moi], code:c});
   }
   if(d.semaine !== undefined){ semaine = d.semaine; rendre(); }
-  if(d.act === "cloturer" && confirm("Clôturer la semaine ? Elle sera rangée dans l'Historique.")) await cloturer();
+  if(d.act === "cloturer" && confirm("Clôturer la semaine ? Elle sera rangée dans les Archives.")){
+    await cloturer();
+    if(!liste(db.ventes).length) await noter("Semaine clôturée");
+  }
 });
 
 document.addEventListener("input", e => {
@@ -482,7 +559,10 @@ document.addEventListener("change", async e => {
   if(part) e.target.checked ? partenaires.add(part) : partenaires.delete(part);
   if(e.target.id === "choixArdoise") majTotal();
   const id = e.target.dataset.prix;
-  if(id) await ecrire("produits/" + id, {...db.produits[id], prix:Math.max(0, Number(e.target.value)||0)});
+  if(id){
+    const p = db.produits[id], prix = Math.max(0, Number(e.target.value)||0);
+    if(await ecrire("produits/" + id, {...p, prix})) await noter(`Tarif ${p.nom} : ${argent(p.prix)} → ${argent(prix)}`);
+  }
 });
 
 document.addEventListener("submit", async e => {
@@ -496,17 +576,19 @@ document.addEventListener("submit", async e => {
     moi = t[0]; onglet = "compta"; rendre();
   }
   if(f === "fArdoise"){
-    const client = $("#aClient").value.trim(), montant = Math.floor(Number($("#aMontant").value));
-    if(!client || !(montant > 0)) return;
+    const m = Math.floor(Number($("#aMontant").value));
+    if(!(m > 0) || envoi) return;
+    envoi = true;
     e.target.reset();
-    await ecrire("ardoises/" + uid(), {client, montant, date:Date.now()});
+    if(await ajouterArdoise(m)) await noter(`Ardoise : +${argent(m)} (total ${argent(solde())})`);
+    envoi = false;
   }
   if(f === "fUser"){
     const nom = $("#uNom").value.trim().replace(/\s+/g," "), code = $("#uCode").value.trim(), role = $("#uRole").value;
     if(!nom || !code) return;
     if(liste(db.users).some(([,u]) => u.nom.toLowerCase() === nom.toLowerCase())) return alert("Ce nom existe déjà.");
     e.target.reset();
-    await ecrire("users/" + uid(), {nom, code, role});
+    if(await ecrire("users/" + uid(), {nom, code, role})) await noter(`Employé ajouté : ${nom} (${ROLES[role]})`);
   }
   if(f === "fProd"){
     const p = {nom:$("#pNom").value.trim(), prix:Number($("#pPrix").value)||0, cat:$("#pCat").value};
