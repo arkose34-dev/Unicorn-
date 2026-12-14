@@ -75,6 +75,7 @@ const DEFAUT = {
     s2:{nom:"Snack",prix:200,cat:"barman"},
     s3:{nom:"Cigarettes",prix:300,cat:"barman"},
     s4:{nom:"Livraison",prix:5000,cat:"barman"},
+    e1:{nom:"Entrée",prix:500,cat:"securite"},
     d1:{nom:"Carré VIP - Salon avec danseuses",prix:20000,cat:"danseuse"},
     d2:{nom:"Carré VIP - Chambre",prix:30000,cat:"danseuse"},
     d3:{nom:"Carré VIP - Thème surprise",prix:40000,cat:"danseuse"},
@@ -83,14 +84,15 @@ const DEFAUT = {
     d6:{nom:"Scène - Tenue spéciale",prix:25000,cat:"danseuse"}
   },
   ventes:{},
+  fiches:{},
   ardoises:{},
   archives:{},
   journal:{}
 };
 
-let db = {users:{},produits:{},ventes:{},ardoises:{},archives:{},journal:{}};
+let db = {users:{},produits:{},ventes:{},fiches:{},ardoises:{},archives:{},journal:{}};
 let semaine = "";
-let dernierTicket = "";
+let dernierTicket = "", metier = "";
 let aPlusieurs = false, partenaires = new Set();
 let moi = null, onglet = "compta", panier = {};
 let pret = false;
@@ -103,7 +105,7 @@ const liste = o => Object.entries(o || {});
 
 /* ====== DONNÉES ====== */
 function normaliser(d){
-  return {users:d.users||{}, produits:d.produits||{}, ventes:d.ventes||{}, ardoises:d.ardoises||{}, archives:d.archives||{}, journal:d.journal||{}};
+  return {users:d.users||{}, produits:d.produits||{}, ventes:d.ventes||{}, fiches:d.fiches||{}, ardoises:d.ardoises||{}, archives:d.archives||{}, journal:d.journal||{}};
 }
 
 const etat = t => $("#etat").textContent = t;
@@ -125,6 +127,11 @@ async function charger(){
       d = structuredClone(DEFAUT);
       const w = await fetch(BASE + "/unicorn.json", {method:"PUT", body:JSON.stringify(d)});
       if(!w.ok) throw new Error(w.status);
+    }
+    if(d.produits && !Object.values(d.produits).some(p => p.cat === "securite")){
+      const entree = DEFAUT.produits.e1;
+      const w = await fetch(BASE + "/unicorn/produits/e1.json", {method:"PUT", body:JSON.stringify(entree)});
+      if(w.ok) d.produits.e1 = entree;
     }
     db = normaliser(d); pret = true; etat("🟢 Connecté");
     if(moi && !db.users[moi]) moi = null;
@@ -166,10 +173,11 @@ function rendre(){
 
   for(const [id,v] of Object.entries(saisie)){
     const e = document.getElementById(id);
-    if(e && !e.dataset.qte) e.value = v;
+    if(e && !e.dataset.qte && !e.dataset.role2 && !e.dataset.sexe) e.value = v;
   }
   if(actif) document.getElementById(actif)?.focus();
   majTotal();
+  chercher();
 }
 
 function vueLogin(){
@@ -181,10 +189,16 @@ function vueLogin(){
     </form></div>`;
 }
 
-const ROLES = {manager:"Manager général", manager_bar:"Manager barman", manager_danse:"Manager danse", barman:"Barman", danseuse:"Danseuse"};
+const ROLES = {manager:"Manager général", manager_bar:"Manager bar", manager_danse:"Manager danse", barman:"Barman / Barmaid", danseuse:"Danseur / Danseuse", manager_securite:"Manager sécurité", securite:"Sécurité"};
+const GENRES = {h:{barman:"Barman", danseuse:"Danseur"}, f:{barman:"Barmaid", danseuse:"Danseuse", manager:"Manager générale"}};
+const titre = (r, sexe) => GENRES[sexe]?.[r] || ROLES[r] || r;
+// une personne peut avoir un deuxième métier
+const EMPLOIS = ["barman","danseuse","securite"];
+const metiers = u => [u.role, u.role2].filter(Boolean);
+const roleActif = () => metiers(db.users[moi]).includes(metier) ? metier : db.users[moi].role;
 const estBoss = r => String(r).startsWith("manager");
 // partie visible : null = tout
-const portee = () => ({manager_bar:"barman", manager_danse:"danseuse"})[db.users[moi]?.role] || null;
+const portee = () => ({manager_bar:"barman", manager_danse:"danseuse", manager_securite:"securite"})[db.users[moi]?.role] || null;
 const catLigne = (l, v) => l.cat || (db.users[v.uid]?.role === "danseuse" ? "danseuse" : "barman");
 
 // ne garde que la partie du ticket qui concerne le manager connecté
@@ -201,23 +215,27 @@ function filtrer(liste_v){
   });
 }
 
-const ICONES = {accueil:"📊",vente:"🍸",ardoises:"💰",plus:"☰",histo:"🧾"};
+const ICONES = {accueil:"📊",vente:"🍸",ardoises:"💰",plus:"☰",histo:"🧾",entree:"🎟️",fiches:"🚫"};
 
 function vueApp(){
-  const u = db.users[moi];
+  const u = {...db.users[moi], role:roleActif()};
+  const jobs = metiers(db.users[moi]);
   const boss = estBoss(u.role), c = portee();
   let barre = boss
     ? [["compta","accueil","Semaine"],["vente","vente","Saisir"],["ardoises","ardoises","Ardoise"],["plus","plus","Plus"]]
-    : [["compta","vente","Saisir"],...(u.role === "barman" ? [["ardoises","ardoises","Ardoise"]] : []),["histo","histo","Mes ventes"]];
-  if(c === "danseuse") barre = barre.filter(([k]) => k !== "ardoises");
-  const menu = [["global","🌍 Global (depuis le début)"],["semaines","🗂️ Archives des semaines"],["equipe","👥 Équipe"],["prix","🏷️ Tarifs"],...(u.role === "manager" ? [["journal","📜 Journal"]] : [])];
+    : [u.role === "securite" ? ["compta","entree","Entrée"] : ["compta","vente","Saisir"],...(u.role === "barman" ? [["ardoises","ardoises","Ardoise"]] : []),...(u.role === "securite" ? [["fiches","fiches","Fichés"]] : []),["histo","histo","Mes ventes"]];
+  if(c === "danseuse" || c === "securite") barre = barre.filter(([k]) => k !== "ardoises");
+  if(u.role === "manager_securite") barre.splice(2, 0, ["fiches","fiches","Fichés"]);
+  const menu = [...(u.role === "manager" ? [["fiches","🚫 Personnes fichées"]] : []),["global","🌍 Global (depuis le début)"],["semaines","🗂️ Archives des semaines"],["equipe","👥 Équipe"],["prix","🏷️ Tarifs"],...(u.role === "manager" ? [["journal","📜 Journal"]] : [])];
   const sous = boss && menu.some(([k]) => k === onglet);
-  let h = `<div class="entete"><div><b>${esc(u.nom)}</b><span class="petit">${ROLES[u.role]||u.role}</span></div><button data-act="quitter">Déconnexion</button></div>`;
+  let h = `<div class="entete"><div><b>${esc(u.nom)}</b><span class="petit">${titre(u.role,u.sexe)}</span></div><button data-act="quitter">Déconnexion</button></div>`;
+  if(jobs.length > 1) h += `<div class="row metiers">${jobs.map(r => `<button class="grow ${r === u.role ? "on" : ""}" data-metier="${r}">${titre(r,u.sexe)}</button>`).join("")}</div>`;
   if(sous) h += `<div class="row"><button data-tab="plus">← Retour</button></div>`;
   if(boss){
-    if(onglet === "vente") h += vueSaisie(c ? [c] : ["barman","danseuse"]);
+    if(onglet === "vente") h += vueSaisie(c ? [c] : ["barman","danseuse","securite"]);
     else if(onglet === "plus") h += `<div class="card menu"><h2>Gestion</h2>${menu.map(([k,n]) => `<button data-tab="${k}">${n}</button>`).join("")}</div>`;
     else if(onglet === "ardoises") h += vueArdoises();
+    else if(onglet === "fiches" && ["manager","manager_securite"].includes(u.role)) h += vueFiches();
     else if(onglet === "global") h += vueGlobal();
     else if(onglet === "semaines") h += vueSemaines();
     else if(onglet === "journal" && u.role === "manager") h += vueJournal();
@@ -225,15 +243,15 @@ function vueApp(){
     else if(onglet === "prix") h += vuePrix();
     else h += vueCompta();
   } else {
-    h += onglet === "histo" ? vueHisto(moi) : onglet === "ardoises" && u.role === "barman" ? vueArdoises() : vueSaisie([u.role]);
+    h += onglet === "fiches" && u.role === "securite" ? vueFiches() : onglet === "histo" ? vueHisto(moi) : onglet === "ardoises" && u.role === "barman" ? vueArdoises() : vueSaisie([u.role]);
   }
-  return h + `<nav>${barre.map(([k,i,n]) => `<button data-tab="${k}" class="${onglet===k || (sous && k==="plus") ? "on" : ""}"><span>${ICONES[i]}</span>${n}</button>`).join("")}</nav>`;
+  return h + `<nav>${barre.map(([k,i,n]) => `<button data-tab="${k}" class="${onglet===k || (sous && k==="plus") ? "on" : ""}"><span>${i === "vente" && u.role === "danseuse" ? (u.sexe === "h" ? "🕺" : "💃") : ICONES[i]}</span>${n}</button>`).join("")}</nav>`;
 }
 
 function tuile([id,p]){
   const [, nom, sorte] = p.nom.match(/^(.*?)(?:\s*\((.*)\))?$/);
   return `<div class="tuile ${panier[id] ? "prise" : ""}">
-    <button class="ajout" data-plus="${id}"><b>${esc(nom.replace(/^(Carré VIP|Scène) - /,""))}</b>${sorte ? `<span class="petit">${esc(sorte)}</span>` : ""}<span class="prix">${argent(p.prix)}</span></button>
+    <button class="ajout" data-plus="${id}"><b>${esc(nom.replace(/^(Carré VIP|Scène) - /,""))}</b>${sorte ? `<span class="petit">${esc(sorte)}</span>` : ""}<span class="prix">${argent(prixDe(p))}</span>${p.cat === "securite" ? `<span class="petit">${{dimanche:"Gratuit le dimanche", weekend:"Tarif vendredi et samedi soir", semaine:"Tarif semaine"}[periode()]}</span>` : ""}</button>
     <div class="compteur"><button data-moins="${id}">−</button>
       <input id="q_${id}" data-qte="${id}" type="number" inputmode="numeric" min="0" value="${panier[id]||""}" placeholder="0">
       <button data-plus="${id}">+</button></div></div>`;
@@ -242,6 +260,7 @@ function tuile([id,p]){
 function vueSaisie(cats){
   const prods = liste(db.produits).filter(([,p]) => cats.includes(p.cat));
   const rayons = [
+    ["Entrée", p => p.cat === "securite"],
     ["Cocktails", p => p.cat === "barman" && p.groupe === "Bouteilles"],
     ["Softs, snacks et extras", p => p.cat === "barman" && p.groupe !== "Bouteilles"],
     ["Carrés VIP", p => p.cat === "danseuse" && p.nom.startsWith("Carré")],
@@ -265,8 +284,21 @@ function vueSaisie(cats){
 const depose = () => liste(db.ardoises).reduce((t,[,a]) => t + (a.montant||0), 0);
 const consomme = () => liste(db.ventes).reduce((t,[,v]) => t + (v.surArdoise||0), 0);
 const solde = () => depose() - consomme();
+// Entrée selon l'heure de Paris. Une soirée va de 18h à 6h le lendemain.
+function periode(date = new Date()){
+  // en reculant de 6h, la nuit reste rattachée à la veille
+  const parts = new Intl.DateTimeFormat("en-US", {timeZone:"Europe/Paris", weekday:"short", hour:"numeric", hourCycle:"h23"})
+    .formatToParts(new Date(date.getTime() - 6*3600*1000));
+  const jourSem = parts.find(x => x.type === "weekday").value, h = (Number(parts.find(x => x.type === "hour").value) + 6);
+  if(jourSem === "Sun") return "dimanche";
+  return (jourSem === "Fri" || jourSem === "Sat") && h >= 18 ? "weekend" : "semaine";
+}
+function prixDe(p){
+  if(p.cat !== "securite") return p.prix;
+  return {dimanche:0, weekend:p.weekend ?? 5000, semaine:p.prix}[periode()];
+}
 const lignesPanier = () => liste(panier).filter(([id,q]) => q > 0 && db.produits[id])
-  .map(([id,q]) => ({nom:db.produits[id].nom, prix:db.produits[id].prix, qte:q, cat:db.produits[id].cat, groupe:db.produits[id].groupe||null}));
+  .map(([id,q]) => ({nom:db.produits[id].nom, prix:prixDe(db.produits[id]), qte:q, cat:db.produits[id].cat, groupe:db.produits[id].groupe||null}));
 const somLignes = l => l.reduce((t,x) => t + x.prix*x.qte, 0);
 // l'ardoise ne couvre que le bar ; ce qui dépasse est à encaisser
 function calcul(){
@@ -277,19 +309,19 @@ function calcul(){
 }
 
 function choixDanseuses(){
-  const moiDanse = db.users[moi].role === "danseuse";
-  const autres = liste(db.users).filter(([id,u]) => u.role === "danseuse" && id !== moi);
+  const moiDanse = roleActif() === "danseuse";
+  const autres = liste(db.users).filter(([id,u]) => metiers(u).includes("danseuse") && id !== moi);
   return `<div class="row"><span class="grow">Danse</span>
       <button data-mode="solo" class="${aPlusieurs?"":"on"}">Solo</button>
       <button data-mode="groupe" class="${aPlusieurs?"on":""}">À plusieurs</button></div>
-    ${!moiDanse ? `<div class="petit">Coche la ou les danseuses concernées.</div>` : ""}
-    ${aPlusieurs || !moiDanse ? autres.map(([id,u]) => `<label class="row"><input type="checkbox" data-part="${id}" style="width:auto" ${partenaires.has(id)?"checked":""}><span class="grow">${esc(u.nom)}</span></label>`).join("") || `<div class="petit">Aucune autre danseuse enregistrée.</div>` : ""}`;
+    ${!moiDanse ? `<div class="petit">Coche qui a dansé.</div>` : ""}
+    ${aPlusieurs || !moiDanse ? autres.map(([id,u]) => `<label class="row"><input type="checkbox" data-part="${id}" style="width:auto" ${partenaires.has(id)?"checked":""}><span class="grow">${esc(u.nom)}</span></label>`).join("") || `<div class="petit">Personne d'autre à la danse.</div>` : ""}`;
 }
 
 // qui a dansé : moi (si danseuse) + les cochées
 function participantes(){
-  const ids = db.users[moi].role === "danseuse" ? [moi] : [];
-  if(aPlusieurs || db.users[moi].role !== "danseuse") partenaires.forEach(id => { if(db.users[id]) ids.push(id); });
+  const ids = roleActif() === "danseuse" ? [moi] : [];
+  if(aPlusieurs || roleActif() !== "danseuse") partenaires.forEach(id => { if(db.users[id]) ids.push(id); });
   return ids.map(id => ({id, nom:db.users[id].nom}));
 }
 
@@ -363,7 +395,7 @@ function vueGlobal(){
   const v = filtrer([...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)]);
   return `<div class="petit" style="margin-top:12px">Cumul depuis le début, semaine en cours comprise</div>
     ${resume(v)}
-    ${portee() === "danseuse" ? "" : `<div class="card"><h2>Ardoise du bar</h2><div class="total">${argent(solde())}</div></div>`}`;
+    ${portee() && portee() !== "barman" ? "" : `<div class="card"><h2>Ardoise du bar</h2><div class="total">${argent(solde())}</div></div>`}`;
 }
 
 // journal des actions sensibles (jamais effacé par la clôture)
@@ -380,8 +412,32 @@ function decrire(chemin){
   const [table, id] = chemin.split("/"), x = db[table]?.[id];
   if(!x) return chemin;
   if(table === "ventes") return `Ticket supprimé : ${x.nom}, ${argent(x.total)} (${(x.lignes||[]).map(l => `${l.qte} × ${l.nom}`).join(", ")})`;
+  if(table === "fiches") return `Fiche retirée : ${x.prenom} ${x.nom} (${x.motif})`;
   if(table === "users") return `Employé supprimé : ${x.nom} (${ROLES[x.role]||x.role})`;
   return `Tarif supprimé : ${x.nom} (${argent(x.prix)})`;
+}
+
+const sansAccent = t => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+
+function vueFiches(){
+  const chef = roleActif() !== "securite";
+  const f = liste(db.fiches).sort((a,b) => b[1].date - a[1].date);
+  return `<div class="card"><h2>Personnes fichées (${f.length})</h2>
+    <input id="cherche" placeholder="🔍 Chercher un nom">
+    ${f.map(([id,x]) => `<div class="row" data-fiche="${esc(sansAccent(x.prenom+" "+x.nom+" "+x.prenom))}">
+      <div class="grow"><b>${esc(x.prenom)} ${esc(x.nom)}</b><div>${esc(x.motif)}</div>
+        <div class="petit">Par ${esc(x.par)} · ${jour(x.date)}</div></div>
+      ${chef ? `<button class="del" data-suppr="fiches/${id}">✕</button>` : ""}</div>`).join("") || `<div class="petit">Personne pour le moment.</div>`}</div>
+    <div class="card"><h2>Ficher quelqu'un</h2><form id="fFiche">
+      <div class="row"><input id="fPrenom" placeholder="Prénom" required></div>
+      <div class="row"><input id="fNom" placeholder="Nom" required></div>
+      <div class="row"><input id="fMotif" placeholder="Motif" required></div>
+      <button class="main">Ajouter à la liste</button></form></div>`;
+}
+
+function chercher(){
+  const q = sansAccent($("#cherche")?.value || "").trim();
+  document.querySelectorAll("[data-fiche]").forEach(e => e.style.display = e.dataset.fiche.includes(q) ? "" : "none");
 }
 
 function vueSemaines(){
@@ -423,7 +479,7 @@ async function cloturer(){
 
 // quantités vendues au bar (hors livraison), de la plus bue à la moins bue
 function vueTop(v){
-  if(portee() === "danseuse") return "";
+  if(portee() && portee() !== "barman") return "";
   const q = {};
   v.forEach(([,x]) => (x.lignes||[]).forEach(l => {
     if(l.cat === "barman" && l.nom !== "Livraison") q[l.nom] = (q[l.nom]||0) + l.qte;
@@ -436,14 +492,17 @@ function vueTop(v){
 
 function vueEquipe(){
   return `<div class="card"><h2>Employés</h2>
-    ${liste(db.users).filter(([id,u]) => !portee() || id === moi || u.role === portee()).map(([id,u]) => `<div class="row">
-      <div class="grow">${esc(u.nom)}<div class="petit">${ROLES[u.role]||u.role} · matricule ${esc(u.code)}</div></div>
-      ${id !== moi ? `<button class="del" data-suppr="users/${id}">✕</button>` : `<button data-act="moncode">Changer mon matricule</button>`}
+    ${liste(db.users).filter(([id,u]) => !portee() || id === moi || metiers(u).includes(portee())).map(([id,u]) => `<div class="row" style="flex-wrap:wrap;justify-content:flex-end">
+      <div class="grow" style="flex-basis:100%">${esc(u.nom)}<div class="petit">${metiers(u).map(r => titre(r,u.sexe)).join(" + ")} · matricule ${esc(u.code)}</div></div>
+      <select data-sexe="${id}" id="sx_${id}" style="width:62px" aria-label="Homme ou femme"><option value="">?</option><option value="h" ${u.sexe === "h" ? "selected" : ""}>H</option><option value="f" ${u.sexe === "f" ? "selected" : ""}>F</option></select>
+      ${db.users[moi].role === "manager" && EMPLOIS.includes(u.role) ? `<select id="r2_${id}" data-role2="${id}" style="width:130px"><option value="">+ 2e métier</option>${EMPLOIS.filter(r => r !== u.role).map(r => `<option value="${r}" ${u.role2 === r ? "selected" : ""}>${titre(r,u.sexe)}</option>`).join("")}</select>` : ""}
+      ${id !== moi ? (portee() && u.role2 ? "" : `<button class="del" data-suppr="users/${id}">✕</button>`) : `<button data-act="moncode">Changer mon matricule</button>`}
     </div>`).join("")}</div>
     <div class="card"><h2>Ajouter</h2><form id="fUser">
       <div class="row"><input id="uNom" placeholder="Prénom Nom (in game)" required></div>
       <div class="row"><input id="uCode" placeholder="Matricule" required></div>
-      <div class="row"><select id="uRole">${(portee() ? [portee()] : ["barman","danseuse","manager_bar","manager_danse","manager"]).map(r => `<option value="${r}">${ROLES[r]}</option>`).join("")}</select></div>
+      <div class="row"><select id="uSexe" required><option value="">Homme ou femme ?</option><option value="h">Homme</option><option value="f">Femme</option></select></div>
+      <div class="row"><select id="uRole">${(portee() ? [portee()] : ["barman","danseuse","securite","manager_bar","manager_danse","manager_securite","manager"]).map(r => `<option value="${r}">${ROLES[r]}</option>`).join("")}</select></div>
       <button class="main">Ajouter</button></form></div>`;
 }
 
@@ -452,11 +511,12 @@ function vuePrix(){
     ${liste(db.produits).filter(([,p]) => !portee() || p.cat === portee()).map(([id,p]) => `<div class="row">
       <div class="grow">${esc(p.nom)}<div class="petit">${p.cat}</div></div>
       <input class="qte" id="px_${id}" data-prix="${id}" type="number" min="0" value="${p.prix}">
-      <button class="del" data-suppr="produits/${id}">✕</button></div>`).join("")}</div>
+      <button class="del" data-suppr="produits/${id}">✕</button></div>${p.cat === "securite" ? `<div class="row"><div class="grow">${esc(p.nom)} vendredi et samedi soir<div class="petit">gratuit le dimanche</div></div>
+      <input class="qte" id="we_${id}" data-weekend="${id}" type="number" min="0" value="${p.weekend ?? 5000}"></div>` : ""}`).join("")}</div>
     <div class="card"><h2>Ajouter</h2><form id="fProd">
       <div class="row"><input id="pNom" placeholder="Nom (bouteille, danse...)" required></div>
       <div class="row"><input id="pPrix" type="number" min="0" placeholder="Prix en $" required></div>
-      <div class="row"><select id="pCat">${portee() !== "danseuse" ? `<option value="barman">Bar</option>` : ""}${portee() !== "barman" ? `<option value="danseuse">Danse</option>` : ""}</select></div>
+      <div class="row"><select id="pCat">${[["barman","Bar"],["danseuse","Danse"],["securite","Entrée"]].filter(([k]) => !portee() || portee() === k).map(([k,n]) => `<option value="${k}">${n}</option>`).join("")}</select></div>
       <button class="main">Ajouter</button></form></div>`;
 }
 
@@ -482,9 +542,9 @@ async function valider(){
     if(!c.lignes.length) return alert("Rentre au moins une quantité.");
     const totalDanse = somLignes(c.lignes.filter(l => l.cat === "danseuse")), qui = totalDanse ? participantes() : [];
     if(totalDanse){
-      if(!qui.length) return alert("Choisis au moins une danseuse.");
-      if(aPlusieurs && qui.length < 2) return alert("Coche au moins deux danseuses, ou choisis Solo.");
-      if(!aPlusieurs && qui.length > 1) return alert("En solo, une seule danseuse.");
+      if(!qui.length) return alert("Choisis au moins une personne.");
+      if(aPlusieurs && qui.length < 2) return alert("Coche au moins deux personnes, ou choisis Solo.");
+      if(!aPlusieurs && qui.length > 1) return alert("En solo, une seule personne.");
     }
     const txt = c.id ? `\nDéduit de l'ardoise : ${argent(c.surArdoise)}\nÀ encaisser : ${argent(c.aPayer)}` : "";
     if(!confirm(`Valider ${argent(c.total)} ?${txt}`)) return;
@@ -518,7 +578,8 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("button");
   if(!b) return;
   const d = b.dataset;
-  if(d.mode){ aPlusieurs = d.mode === "groupe"; if(!aPlusieurs && db.users[moi].role === "danseuse") partenaires.clear(); rendre(); }
+  if(d.mode){ aPlusieurs = d.mode === "groupe"; if(!aPlusieurs && roleActif() === "danseuse") partenaires.clear(); rendre(); }
+  if(d.metier){ metier = d.metier; onglet = "compta"; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); rendre(); scrollTo(0,0); }
   if(d.tab){ onglet = d.tab; rendre(); scrollTo(0,0); }
   if(d.act === "corriger"){
     const t = prompt("Montant réel de l'ardoise :");
@@ -536,7 +597,7 @@ document.addEventListener("click", async e => {
     const texte = decrire(d.suppr);
     if(await ecrire(d.suppr, null)) await noter(texte);
   }
-  if(d.act === "quitter"){ moi = null; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
+  if(d.act === "quitter"){ moi = null; metier = ""; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
   if(d.act === "valider") await valider();
   if(d.act === "moncode"){
     const c = prompt("Nouveau matricule :")?.trim();
@@ -550,6 +611,7 @@ document.addEventListener("click", async e => {
 });
 
 document.addEventListener("input", e => {
+  if(e.target.id === "cherche") chercher();
   const id = e.target.dataset.qte;
   if(id){ panier[id] = Math.max(0, Math.floor(e.target.value) || 0); majTotal(); }
 });
@@ -558,6 +620,19 @@ document.addEventListener("change", async e => {
   const part = e.target.dataset.part;
   if(part) e.target.checked ? partenaires.add(part) : partenaires.delete(part);
   if(e.target.id === "choixArdoise") majTotal();
+  const sx = e.target.dataset.sexe;
+  if(sx) await ecrire("users/" + sx, {...db.users[sx], sexe:e.target.value});
+  const r2 = e.target.dataset.role2;
+  if(r2){
+    const {role2, ...u} = db.users[r2], choix = e.target.value;
+    if(await ecrire("users/" + r2, choix ? {...u, role2:choix} : u))
+      await noter(choix ? `${u.nom} : 2e métier ${ROLES[choix]}` : `${u.nom} : 2e métier retiré`);
+  }
+  const we = e.target.dataset.weekend;
+  if(we){
+    const p = db.produits[we], weekend = Math.max(0, Number(e.target.value)||0);
+    if(await ecrire("produits/" + we, {...p, weekend})) await noter(`Tarif ${p.nom} week-end : ${argent(p.weekend ?? 5000)} → ${argent(weekend)}`);
+  }
   const id = e.target.dataset.prix;
   if(id){
     const p = db.produits[id], prix = Math.max(0, Number(e.target.value)||0);
@@ -583,12 +658,22 @@ document.addEventListener("submit", async e => {
     if(await ajouterArdoise(m)) await noter(`Ardoise : +${argent(m)} (total ${argent(solde())})`);
     envoi = false;
   }
+  if(f === "fFiche"){
+    const prenom = $("#fPrenom").value.trim(), nom = $("#fNom").value.trim(), motif = $("#fMotif").value.trim();
+    if(!prenom || !nom || !motif) return;
+    const form = e.target;
+    if(await ecrire("fiches/" + uid(), {prenom, nom, motif, par:db.users[moi].nom, date:Date.now()})){
+      ["fPrenom","fNom","fMotif"].forEach(id => document.getElementById(id).value = "");
+      await noter(`Personne fichée : ${prenom} ${nom} (${motif})`);
+    }
+  }
   if(f === "fUser"){
+    const sexe = $("#uSexe").value;
     const nom = $("#uNom").value.trim().replace(/\s+/g," "), code = $("#uCode").value.trim(), role = $("#uRole").value;
     if(!nom || !code) return;
     if(liste(db.users).some(([,u]) => u.nom.toLowerCase() === nom.toLowerCase())) return alert("Ce nom existe déjà.");
     e.target.reset();
-    if(await ecrire("users/" + uid(), {nom, code, role})) await noter(`Employé ajouté : ${nom} (${ROLES[role]})`);
+    if(await ecrire("users/" + uid(), {nom, code, role, sexe:sexe})) await noter(`Employé ajouté : ${nom} (${ROLES[role]})`);
   }
   if(f === "fProd"){
     const p = {nom:$("#pNom").value.trim(), prix:Number($("#pPrix").value)||0, cat:$("#pCat").value};
