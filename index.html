@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unicorn - Compta</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,sans-serif;background:#120b1c;color:#f4eefc;padding:16px;max-width:640px;margin:auto}
+h1{color:#ff4fa3;margin-bottom:4px}
+h2{font-size:1.05rem;margin-bottom:10px;color:#c9a6ff}
+.card{background:#1e1430;border:1px solid #35244f;border-radius:14px;padding:14px;margin:12px 0}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}
+.row .grow{flex:1;min-width:0}
+input,select,button{font:inherit;border-radius:10px;border:1px solid #4a346d;background:#160f24;color:#fff;padding:10px;min-width:0}
+input,select{width:100%}
+input.qte{width:80px;text-align:center}
+button{cursor:pointer;background:#2c1d45}
+button.main{background:#ff4fa3;border:0;font-weight:700;width:100%}
+button.on{background:#7b3fe4}
+button.del{color:#ff8a8a}
+.total{font-size:1.8rem;font-weight:800;text-align:center;margin:10px 0;color:#7dffb0}
+.petit{font-size:.82rem;color:#a996c4}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<h1>🦄 Unicorn</h1>
+<div class="petit" id="etat"></div>
+<div id="app"></div>
+
+<script>
+/* ====== À REMPLIR UNE SEULE FOIS ======
+   Colle entre les guillemets l'adresse de ta Realtime Database Firebase.
+   Vide = mode démo (données seulement sur ton appareil). */
+const FIREBASE_URL = "https://unicorn-2cb28-default-rtdb.europe-west1.firebasedatabase.app";
+
+const DEFAUT = {
+  users:{ patron:{nom:"Patron",code:"1234",role:"manager"} },
+  produits:{
+    c1:{nom:"Reine de Minuit (Champagne)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c2:{nom:"Diva Sauvage (Tequila)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c3:{nom:"Folie Douce (Cognac)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c4:{nom:"Audace Rouge (Vin rouge)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c5:{nom:"Désir Interdit (Rhum)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c6:{nom:"Sloane Rebelle (Whisky)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c7:{nom:"Délice Toxic (Gin)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c8:{nom:"Sex on the Beach (Vin blanc)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    c9:{nom:"Bloody Ruby (Vodka)",prix:500,cat:"barman",groupe:"Bouteilles"},
+    s1:{nom:"Soft",prix:200,cat:"barman"},
+    s2:{nom:"Snack",prix:200,cat:"barman"},
+    s3:{nom:"Cigarettes",prix:300,cat:"barman"},
+    s4:{nom:"Livraison",prix:5000,cat:"barman"},
+    d1:{nom:"Carré VIP - Salon avec danseuses",prix:20000,cat:"danseuse"},
+    d2:{nom:"Carré VIP - Chambre",prix:30000,cat:"danseuse"},
+    d3:{nom:"Carré VIP - Thème surprise",prix:40000,cat:"danseuse"},
+    d4:{nom:"Carré VIP - Grande piscine + boisson",prix:80000,cat:"danseuse"},
+    d5:{nom:"Scène - Tenue de scène",prix:15000,cat:"danseuse"},
+    d6:{nom:"Scène - Tenue spéciale",prix:25000,cat:"danseuse"}
+  },
+  ventes:{},
+  ardoises:{},
+  archives:{}
+};
+
+let db = {users:{},produits:{},ventes:{},ardoises:{},archives:{}};
+let semaine = "";
+let dernierTicket = "";
+let aPlusieurs = false, partenaires = new Set();
+let moi = null, onglet = "compta", panier = {};
+let pret = false;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const argent = n => Number(n).toLocaleString("fr-FR") + " $";
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+const liste = o => Object.entries(o || {});
+
+/* ====== DONNÉES ====== */
+function normaliser(d){
+  return {users:d.users||{}, produits:d.produits||{}, ventes:d.ventes||{}, ardoises:d.ardoises||{}, archives:d.archives||{}};
+}
+
+const etat = t => $("#etat").textContent = t;
+const BASE = FIREBASE_URL.replace(/\/+$/, "");
+
+async function charger(){
+  if(!BASE){
+    let d = null;
+    try{ d = JSON.parse(localStorage.getItem("unicorn4")); }catch(e){}
+    db = normaliser(d || structuredClone(DEFAUT));
+    pret = true; etat("Mode démo : données sur cet appareil uniquement"); rendre();
+    return true;
+  }
+  try{
+    const r = await fetch(BASE + "/unicorn.json", {cache:"no-store"});
+    if(!r.ok) throw new Error(r.status);
+    let d = await r.json();
+    if(!d){
+      d = structuredClone(DEFAUT);
+      const w = await fetch(BASE + "/unicorn.json", {method:"PUT", body:JSON.stringify(d)});
+      if(!w.ok) throw new Error(w.status);
+    }
+    db = normaliser(d); pret = true; etat("🟢 Connecté");
+    if(moi && !db.users[moi]) moi = null;
+    rendre();
+    return true;
+  }catch(e){
+    etat("🔴 Connexion impossible (vérifie internet, l'URL et les règles Firebase)");
+    return false;
+  }
+}
+
+async function ecrire(chemin, valeur){
+  const [table, id] = chemin.split("/");
+  if(!BASE){
+    if(valeur === null) delete db[table][id]; else db[table][id] = valeur;
+    try{ localStorage.setItem("unicorn4", JSON.stringify(db)); }catch(e){}
+    rendre();
+    return true;
+  }
+  try{
+    const r = await fetch(`${BASE}/unicorn/${chemin}.json`,
+      valeur === null ? {method:"DELETE"} : {method:"PUT", body:JSON.stringify(valeur)});
+    if(!r.ok) throw new Error(r.status);
+    await charger();
+    return true;
+  }catch(e){
+    alert("Erreur : pas enregistré, réessaie.");
+    return false;
+  }
+}
+
+/* ====== AFFICHAGE ====== */
+function rendre(){
+  // on garde ce qui est en train d'être tapé
+  const saisie = {}, actif = document.activeElement?.id;
+  document.querySelectorAll("#app input[id], #app select[id]").forEach(e => saisie[e.id] = e.value);
+
+  $("#app").innerHTML = !pret ? "" : !moi ? vueLogin() : vueApp();
+
+  for(const [id,v] of Object.entries(saisie)){
+    const e = document.getElementById(id);
+    if(e) e.value = v;
+  }
+  if(actif) document.getElementById(actif)?.focus();
+  majTotal();
+}
+
+function vueLogin(){
+  return `<div class="card"><h2>Connexion</h2>
+    <form id="fLogin">
+      <div class="row"><input id="lNom" placeholder="Prénom Nom (in game)" required></div>
+      <div class="row"><input id="lCode" placeholder="Matricule" required></div>
+      <button class="main">Se connecter</button>
+    </form></div>`;
+}
+
+function vueApp(){
+  const u = db.users[moi];
+  const boss = u.role === "manager";
+  const tabs = boss
+    ? [["compta","Compta"],["vente","Saisir"],["ardoises","Ardoises"],["global","Global"],["semaines","Archives"],["equipe","Équipe"],["prix","Tarifs"]]
+    : [["compta","Saisir"],...(u.role === "barman" ? [["ardoises","Ardoises"]] : []),["histo","Mon historique"]];
+  let h = `<div class="row"><span class="grow">${esc(u.nom)} · ${u.role}</span><button data-act="quitter">Déconnexion</button></div>
+    <div class="tabs">${tabs.map(([k,n]) => `<button data-tab="${k}" class="${onglet===k?"on":""}">${n}</button>`).join("")}</div>`;
+  if(boss){
+    if(onglet === "vente") h += vueSaisie(["barman","danseuse"]);
+    else if(onglet === "ardoises") h += vueArdoises();
+    else if(onglet === "global") h += vueGlobal();
+    else if(onglet === "semaines") h += vueSemaines();
+    else if(onglet === "equipe") h += vueEquipe();
+    else if(onglet === "prix") h += vuePrix();
+    else h += vueCompta();
+  } else {
+    h += onglet === "histo" ? vueHisto(moi) : onglet === "ardoises" && u.role === "barman" ? vueArdoises() : vueSaisie([u.role]);
+  }
+  return h;
+}
+
+function vueSaisie(cats){
+  const lignes = liste(db.produits).filter(([,p]) => cats.includes(p.cat)).map(([id,p]) => `
+    <div class="row">
+      <div class="grow">${esc(p.nom)}<div class="petit">${argent(p.prix)}</div></div>
+      <button data-moins="${id}">−</button>
+      <input class="qte" id="q_${id}" data-qte="${id}" type="number" inputmode="numeric" min="0" value="${panier[id]||""}" placeholder="0">
+      <button data-plus="${id}">+</button>
+    </div>`).join("");
+  return `<div class="card"><h2>Nouvelle saisie</h2>${lignes || "Aucun tarif."}
+    ${cats.includes("barman") && liste(db.ardoises).some(([id]) => reste(id) > 0) ? `<div class="row"><select id="choixArdoise">
+      <option value="">Paiement direct (sans ardoise)</option>
+      ${liste(db.ardoises).filter(([id]) => reste(id) > 0).map(([id,a]) => `<option value="${id}">Ardoise ${esc(a.client)} — reste ${argent(reste(id))}</option>`).join("")}
+    </select></div>` : ""}
+    ${cats.includes("danseuse") ? choixDanseuses() : ""}
+    <div class="total" id="total"></div>
+    <div class="petit" id="detail"></div>
+    <button class="main" data-act="valider">Valider</button></div>
+    ${dernierTicket ? `<div class="card"><h2>Ticket pour Discord</h2><div style="white-space:pre-line">${esc(dernierTicket)}</div>
+      <div class="row"><button class="main" data-act="copier">Copier</button></div></div>` : ""}`;
+}
+
+const reste = id => !db.ardoises[id] ? 0 : db.ardoises[id].montant
+  - liste(db.ventes).reduce((t,[,v]) => t + (v.ardoise === id ? v.surArdoise : 0), 0);
+const lignesPanier = () => liste(panier).filter(([id,q]) => q > 0 && db.produits[id])
+  .map(([id,q]) => ({nom:db.produits[id].nom, prix:db.produits[id].prix, qte:q, cat:db.produits[id].cat, groupe:db.produits[id].groupe||null}));
+const somLignes = l => l.reduce((t,x) => t + x.prix*x.qte, 0);
+// l'ardoise ne couvre que le bar ; ce qui dépasse est à encaisser
+function calcul(){
+  const lignes = lignesPanier(), total = somLignes(lignes);
+  const id = document.getElementById("choixArdoise")?.value || "";
+  const surArdoise = id ? Math.max(0, Math.min(reste(id), somLignes(lignes.filter(l => l.cat === "barman")))) : 0;
+  return {lignes, total, id, surArdoise, aPayer: total - surArdoise};
+}
+
+function choixDanseuses(){
+  const moiDanse = db.users[moi].role === "danseuse";
+  const autres = liste(db.users).filter(([id,u]) => u.role === "danseuse" && id !== moi);
+  return `<div class="row"><span class="grow">Danse</span>
+      <button data-mode="solo" class="${aPlusieurs?"":"on"}">Solo</button>
+      <button data-mode="groupe" class="${aPlusieurs?"on":""}">À plusieurs</button></div>
+    ${!moiDanse ? `<div class="petit">Coche la ou les danseuses concernées.</div>` : ""}
+    ${aPlusieurs || !moiDanse ? autres.map(([id,u]) => `<label class="row"><input type="checkbox" data-part="${id}" style="width:auto" ${partenaires.has(id)?"checked":""}><span class="grow">${esc(u.nom)}</span></label>`).join("") || `<div class="petit">Aucune autre danseuse enregistrée.</div>` : ""}`;
+}
+
+// qui a dansé : moi (si danseuse) + les cochées
+function participantes(){
+  const ids = db.users[moi].role === "danseuse" ? [moi] : [];
+  if(aPlusieurs || db.users[moi].role !== "danseuse") partenaires.forEach(id => { if(db.users[id]) ids.push(id); });
+  return ids.map(id => ({id, nom:db.users[id].nom}));
+}
+
+// combien revient à chacun sur un ticket (les danses sont partagées à parts égales)
+function parts(v){
+  const d = v.danseuses || [], danse = d.length ? v.totalDanse : 0, r = {};
+  if(v.total - danse > 0 || !d.length) r[v.uid] = {nom:v.nom, montant:v.total - danse};
+  d.forEach((x,i) => {
+    const part = Math.floor(danse / d.length) + (i < danse % d.length ? 1 : 0);
+    r[x.id] = {nom:x.nom, montant:(r[x.id]?.montant || 0) + part};
+  });
+  return r;
+}
+
+function majTotal(){
+  const t = $("#total");
+  if(!t) return;
+  const c = calcul();
+  t.textContent = argent(c.total);
+  $("#detail").textContent = c.id ? `Déduit de l'ardoise : ${argent(c.surArdoise)} · À encaisser : ${argent(c.aPayer)} · Restera : ${argent(reste(c.id) - c.surArdoise)}` : "";
+}
+
+function vueArdoises(){
+  const boss = db.users[moi].role === "manager";
+  return `<div class="card"><h2>Ardoises en cours</h2>
+    ${liste(db.ardoises).map(([id,a]) => `<div class="row">
+      <div class="grow">${esc(a.client)}<div class="petit">${reste(id) > 0 ? "Reste" : "Épuisée"}</div></div>
+      <b>${argent(reste(id))}</b>
+      <button data-recharge="${id}">+</button>
+      ${boss ? `<button class="del" data-suppr="ardoises/${id}">✕</button>` : ""}
+    </div>`).join("") || "Aucune ardoise."}</div>
+    <div class="card"><h2>Nouvelle ardoise</h2><form id="fArdoise">
+      <div class="row"><input id="aClient" placeholder="Nom du client" required></div>
+      <div class="row"><input id="aMontant" type="number" min="1" placeholder="Montant déposé en $" required></div>
+      <button class="main">Ouvrir l'ardoise</button></form></div>`;
+}
+
+function ticket([id,v], supprimable){
+  return `<div class="row">
+    <div class="grow">${esc(v.nom)} — <b>${argent(v.total)}</b>
+      <div class="petit">${new Date(v.date).toLocaleString("fr-FR")}<br>${(v.lignes||[]).map(l => `${l.qte} × ${esc(l.nom)}`).join(", ")}${v.danseuses?.length > 1 ? `<br>À ${v.danseuses.length} : ${v.danseuses.map(x => esc(x.nom)).join(", ")}` : ""}${v.ardoise ? `<br>Ardoise ${esc(v.client)} : -${argent(v.surArdoise)}` : ""}</div>
+    </div>
+    ${supprimable ? `<button class="del" data-suppr="ventes/${id}">✕</button>` : ""}
+  </div>`;
+}
+
+const triees = () => liste(db.ventes).sort((a,b) => b[1].date - a[1].date);
+const somme = v => v.reduce((s,[,x]) => s + x.total, 0);
+
+function vueHisto(id){
+  const v = triees().filter(([,x]) => parts(x)[id]);
+  const mien = v.reduce((t,[,x]) => t + parts(x)[id].montant, 0);
+  return `<div class="card"><h2>Mon total</h2><div class="total">${argent(mien)}</div>
+    ${v.map(x => ticket(x,false)).join("") || "Rien pour le moment."}</div>`;
+}
+
+const jour = t => new Date(t).toLocaleDateString("fr-FR");
+
+function resume(v){
+  const par = {};
+  v.forEach(([,x]) => liste(parts(x)).forEach(([id,q]) => { par[id] ??= {nom:q.nom,total:0}; par[id].total += q.montant; }));
+  return `<div class="card"><h2>Chiffre d'affaires</h2><div class="total">${argent(somme(v))}</div>
+    ${Object.values(par).sort((a,b) => b.total-a.total).map(p => `<div class="row"><span class="grow">${esc(p.nom)}</span><b>${argent(p.total)}</b></div>`).join("")}</div>
+    ${vueTop(v)}`;
+}
+
+function vueCompta(){
+  const v = triees();
+  return `${resume(v)}
+    <div class="card"><h2>Détail</h2>${v.map(x => ticket(x,true)).join("") || "Aucune vente."}
+    ${v.length ? `<button class="main" data-act="cloturer">Clôturer la semaine</button>` : ""}</div>`;
+}
+
+// tout depuis le début : semaines archivées + semaine en cours
+function vueGlobal(){
+  const v = [...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)];
+  const dues = liste(db.ardoises).filter(([id]) => reste(id) > 0);
+  return `<div class="petit" style="margin-top:12px">Cumul depuis le début, semaine en cours comprise</div>
+    ${resume(v)}
+    <div class="card"><h2>Ardoises en cours</h2>${dues.map(([id,a]) => `<div class="row"><span class="grow">${esc(a.client)}</span><b>${argent(reste(id))}</b></div>`).join("") || "Aucune."}</div>`;
+}
+
+function vueSemaines(){
+  const a = db.archives[semaine];
+  if(a){
+    const v = liste(a.ventes).sort((x,y) => y[1].date - x[1].date);
+    return `<div class="row"><button data-semaine="">← Retour</button><span class="grow">Du ${jour(a.debut)} au ${jour(a.fin)}</span></div>
+      ${resume(v)}<div class="card"><h2>Détail</h2>${v.map(x => ticket(x,false)).join("")}</div>`;
+  }
+  return `<div class="card"><h2>Semaines clôturées</h2>${liste(db.archives).sort((x,y) => y[1].fin - x[1].fin).map(([id,a]) => `
+    <div class="row"><button class="grow" data-semaine="${id}">Du ${jour(a.debut)} au ${jour(a.fin)}<br><b>${argent(somme(liste(a.ventes)))}</b></button></div>`).join("") || "Aucune pour le moment."}</div>`;
+}
+
+// tout part en une seule écriture : archivé et remis à zéro, ou rien du tout
+async function cloturer(){
+  if(!await charger()) return;
+  const v = liste(db.ventes);
+  if(!v.length) return;
+  const dates = v.map(([,x]) => x.date), id = uid();
+  const archive = {debut:Math.min(...dates), fin:Date.now(), ventes:Object.fromEntries(v)};
+  const maj = {["archives/" + id]:archive};
+  v.forEach(([k]) => maj["ventes/" + k] = null);
+  liste(db.ardoises).forEach(([k]) => maj[`ardoises/${k}/montant`] = reste(k));
+  if(!BASE){
+    db.archives[id] = archive;
+    liste(db.ardoises).forEach(([k,a]) => a.montant = maj[`ardoises/${k}/montant`]);
+    db.ventes = {};
+    try{ localStorage.setItem("unicorn4", JSON.stringify(db)); }catch(e){}
+    return rendre();
+  }
+  try{
+    const r = await fetch(BASE + "/unicorn.json", {method:"PATCH", body:JSON.stringify(maj)});
+    if(!r.ok) throw new Error(r.status);
+    await charger();
+  }catch(e){ alert("Clôture non enregistrée, réessaie."); }
+}
+
+// quantités vendues au bar (hors livraison), de la plus bue à la moins bue
+function vueTop(v){
+  const q = {};
+  v.forEach(([,x]) => (x.lignes||[]).forEach(l => {
+    if(l.cat === "barman" && l.nom !== "Livraison") q[l.nom] = (q[l.nom]||0) + l.qte;
+  }));
+  const tri = Object.entries(q).sort((a,b) => b[1]-a[1]);
+  return `<div class="card"><h2>Top des ventes au bar</h2>${tri.map(([n,nb],i) => `
+    <div class="row"><span class="grow">${i+1}. ${esc(n)}</span><b>${nb}</b></div>
+    <div style="height:6px;border-radius:3px;background:#ff4fa3;width:${nb/tri[0][1]*100}%"></div>`).join("") || "Rien de vendu pour le moment."}</div>`;
+}
+
+function vueEquipe(){
+  return `<div class="card"><h2>Employés</h2>
+    ${liste(db.users).map(([id,u]) => `<div class="row">
+      <div class="grow">${esc(u.nom)}<div class="petit">${u.role} · matricule ${esc(u.code)}</div></div>
+      ${id !== moi ? `<button class="del" data-suppr="users/${id}">✕</button>` : `<button data-act="moncode">Changer mon matricule</button>`}
+    </div>`).join("")}</div>
+    <div class="card"><h2>Ajouter</h2><form id="fUser">
+      <div class="row"><input id="uNom" placeholder="Prénom Nom (in game)" required></div>
+      <div class="row"><input id="uCode" placeholder="Matricule" required></div>
+      <div class="row"><select id="uRole"><option value="barman">Barman</option><option value="danseuse">Danseuse</option><option value="manager">Manager</option></select></div>
+      <button class="main">Ajouter</button></form></div>`;
+}
+
+function vuePrix(){
+  return `<div class="card"><h2>Tarifs</h2>
+    ${liste(db.produits).map(([id,p]) => `<div class="row">
+      <div class="grow">${esc(p.nom)}<div class="petit">${p.cat}</div></div>
+      <input class="qte" id="px_${id}" data-prix="${id}" type="number" min="0" value="${p.prix}">
+      <button class="del" data-suppr="produits/${id}">✕</button></div>`).join("")}</div>
+    <div class="card"><h2>Ajouter</h2><form id="fProd">
+      <div class="row"><input id="pNom" placeholder="Nom (bouteille, danse...)" required></div>
+      <div class="row"><input id="pPrix" type="number" min="0" placeholder="Prix en $" required></div>
+      <div class="row"><select id="pCat"><option value="barman">Bar</option><option value="danseuse">Danse</option></select></div>
+      <button class="main">Ajouter</button></form></div>`;
+}
+
+/* ====== ACTIONS ====== */
+let envoi = false, envoiEnCours = null;
+async function valider(){
+  if(envoi) return;
+  envoi = true;
+  try{
+    // on relit la base pour avoir le bon reste si un collègue vient de servir
+    if(!await charger()) return alert("Connexion impossible, rien n'a été enregistré.");
+    if(!moi) return;
+    const c = calcul(), u = db.users[moi];
+    if(!c.lignes.length) return alert("Rentre au moins une quantité.");
+    const totalDanse = somLignes(c.lignes.filter(l => l.cat === "danseuse")), qui = totalDanse ? participantes() : [];
+    if(totalDanse){
+      if(!qui.length) return alert("Choisis au moins une danseuse.");
+      if(aPlusieurs && qui.length < 2) return alert("Coche au moins deux danseuses, ou choisis Solo.");
+      if(!aPlusieurs && qui.length > 1) return alert("En solo, une seule danseuse.");
+    }
+    const txt = c.id ? `\nDéduit de l'ardoise : ${argent(c.surArdoise)}\nÀ encaisser : ${argent(c.aPayer)}` : "";
+    if(!confirm(`Valider ${argent(c.total)} ?${txt}`)) return;
+    const vente = {uid:moi, nom:u.nom, lignes:c.lignes, total:c.total, date:Date.now()};
+    if(c.id) Object.assign(vente, {ardoise:c.id, client:db.ardoises[c.id].client, surArdoise:c.surArdoise});
+    if(totalDanse) Object.assign(vente, {danseuses:qui, totalDanse});
+    const cle = moi + c.id + JSON.stringify([c.lignes, qui]);
+    if(envoiEnCours?.cle !== cle) envoiEnCours = {cle, id:uid()};
+    const garde = panier; panier = {};
+    if(!await ecrire("ventes/" + envoiEnCours.id, vente)){ panier = garde; rendre(); return; }
+    envoiEnCours = null;
+    aPlusieurs = false; partenaires.clear();
+    const groupes = {};
+    c.lignes.forEach(l => groupes[l.groupe||l.nom] = (groupes[l.groupe||l.nom]||0) + l.qte);
+    dernierTicket = Object.entries(groupes).map(([n,q]) => `${q} ${n}`).join("\n")
+      + (c.id ? `\nNouvelle ardoise : ${argent(reste(c.id))}` : `\nTotal : ${argent(c.total)}`)
+      + (c.id && c.aPayer ? `\nÀ encaisser : ${argent(c.aPayer)}` : "")
+      + (qui.length > 1 ? `\nDanse avec : ${qui.map(x => x.nom).join(", ")}` : "");
+    rendre();
+  } finally { envoi = false; }
+}
+
+function mettreQte(id, q){
+  panier[id] = Math.max(0, Math.floor(q) || 0);
+  const e = document.getElementById("q_" + id);
+  if(e) e.value = panier[id] || "";
+  majTotal();
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if(!b) return;
+  const d = b.dataset;
+  if(d.mode){ aPlusieurs = d.mode === "groupe"; if(!aPlusieurs && db.users[moi].role === "danseuse") partenaires.clear(); rendre(); }
+  if(d.tab){ onglet = d.tab; rendre(); }
+  if(d.recharge){
+    const m = Math.floor(Number(prompt("Montant à ajouter :")));
+    if(m > 0 && await charger()) await ecrire("ardoises/" + d.recharge, {...db.ardoises[d.recharge], montant:db.ardoises[d.recharge].montant + m});
+  }
+  if(d.act === "copier") navigator.clipboard.writeText(dernierTicket).then(() => b.textContent = "Copié ✔", () => alert(dernierTicket));
+  if(d.plus) mettreQte(d.plus, (panier[d.plus]||0) + 1);
+  if(d.moins) mettreQte(d.moins, (panier[d.moins]||0) - 1);
+  if(d.suppr && confirm("Supprimer ?")) await ecrire(d.suppr, null);
+  if(d.act === "quitter"){ moi = null; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
+  if(d.act === "valider") await valider();
+  if(d.act === "moncode"){
+    const c = prompt("Nouveau matricule :")?.trim();
+    if(c) await ecrire("users/" + moi, {...db.users[moi], code:c});
+  }
+  if(d.semaine !== undefined){ semaine = d.semaine; rendre(); }
+  if(d.act === "cloturer" && confirm("Clôturer la semaine ? Elle sera rangée dans l'Historique.")) await cloturer();
+});
+
+document.addEventListener("input", e => {
+  const id = e.target.dataset.qte;
+  if(id){ panier[id] = Math.max(0, Math.floor(e.target.value) || 0); majTotal(); }
+});
+
+document.addEventListener("change", async e => {
+  const part = e.target.dataset.part;
+  if(part) e.target.checked ? partenaires.add(part) : partenaires.delete(part);
+  if(e.target.id === "choixArdoise") majTotal();
+  const id = e.target.dataset.prix;
+  if(id) await ecrire("produits/" + id, {...db.produits[id], prix:Math.max(0, Number(e.target.value)||0)});
+});
+
+document.addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = e.target.id;
+  if(f === "fLogin"){
+    if(!await charger()) return;
+    const nom = $("#lNom").value.trim().replace(/\s+/g," ").toLowerCase(), code = $("#lCode").value.trim();
+    const t = liste(db.users).find(([,u]) => u.nom.toLowerCase() === nom && String(u.code) === code);
+    if(!t) return alert("Nom ou matricule incorrect.");
+    moi = t[0]; onglet = "compta"; rendre();
+  }
+  if(f === "fArdoise"){
+    const client = $("#aClient").value.trim(), montant = Math.floor(Number($("#aMontant").value));
+    if(!client || !(montant > 0)) return;
+    e.target.reset();
+    await ecrire("ardoises/" + uid(), {client, montant, date:Date.now()});
+  }
+  if(f === "fUser"){
+    const nom = $("#uNom").value.trim().replace(/\s+/g," "), code = $("#uCode").value.trim(), role = $("#uRole").value;
+    if(!nom || !code) return;
+    if(liste(db.users).some(([,u]) => u.nom.toLowerCase() === nom.toLowerCase())) return alert("Ce nom existe déjà.");
+    e.target.reset();
+    await ecrire("users/" + uid(), {nom, code, role});
+  }
+  if(f === "fProd"){
+    const p = {nom:$("#pNom").value.trim(), prix:Number($("#pPrix").value)||0, cat:$("#pCat").value};
+    if(!p.nom) return;
+    e.target.reset();
+    await ecrire("produits/" + uid(), p);
+  }
+});
+
+// synchro toutes les 8 s (sauf pendant que tu tapes)
+if(BASE) setInterval(() => {
+  if(moi && !envoi && !["INPUT","SELECT"].includes(document.activeElement?.tagName)) charger();
+}, 8000);
+
+charger();
+</script>
+</body>
+</html>
