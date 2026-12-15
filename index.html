@@ -331,7 +331,7 @@ function soiree(cat){
   const detail = Object.values(pers).sort((a,b) => b.total - a.total);
   const texte = [`Total de la soirée du ${auj}`,
     ...Object.entries(q).map(([n,nb]) => `${nb} ${n}`),
-    ...(pb ? [`Dont pourboires : ${argent(pb)}`] : []),
+    ...(pb ? [`Pourboires (hors compta) : ${argent(pb)}`] : []),
     `Total : ${argent(total)}`,
     ...(detail.length ? ["", "Par personne :", ...detail.map(x => `${x.nom} : ${argent(x.total)}`), ""] : []),
     ...(cat === "barman" ? [`Dont sur l'ardoise : ${argent(ardoise)}`, `Encaissé : ${argent(total - ardoise)}`, `Ardoise restante : ${argent(solde())}`] : [])
@@ -473,7 +473,7 @@ const lignesPanier = () => {
   if(nb && pb) l.push({nom:pb[1].nom, prix:pb[1].prix, qte:nb, cat:"barman", groupe:"Pourboires"});
   return l;
 };
-const somLignes = l => l.reduce((t,x) => t + x.prix*x.qte, 0);
+const somLignes = l => l.reduce((t,x) => t + (x.groupe === "Pourboires" ? 0 : x.prix*x.qte), 0);
 // l'ardoise ne couvre que le bar ; ce qui dépasse est à encaisser
 function calcul(){
   const lignes = lignesPanier(), total = somLignes(lignes);
@@ -501,8 +501,8 @@ function participantes(){
 
 // combien revient à chacun sur un ticket (les danses sont partagées à parts égales)
 function parts(v){
-  const d = v.danseuses || [], danse = d.length ? v.totalDanse : 0, r = {};
-  if(v.total - danse > 0 || !d.length) r[v.uid] = {nom:v.nom, montant:v.total - danse};
+  const d = v.danseuses || [], danse = d.length ? v.totalDanse : 0, r = {}, T = tot(v);
+  if(T - danse > 0 || !d.length) r[v.uid] = {nom:v.nom, montant:T - danse};
   d.forEach((x,i) => {
     const part = Math.floor(danse / d.length) + (i < danse % d.length ? 1 : 0);
     r[x.id] = {nom:x.nom, montant:(r[x.id]?.montant || 0) + part};
@@ -530,7 +530,7 @@ function vueArdoises(){
 
 function ticket([id,v], supprimable){
   return `<div class="row">
-    <div class="grow">${esc(v.nom)} — <b>${argent(v.total)}</b>
+    <div class="grow">${esc(v.nom)} — <b>${argent(tot(v))}</b>
       <div class="petit">${new Date(v.date).toLocaleString("fr-FR")}<br>${(v.lignes||[]).map(l => `${l.qte} × ${esc(l.nom)}`).join(", ")}${v.danseuses?.length > 1 ? `<br>À ${v.danseuses.length} : ${v.danseuses.map(x => esc(x.nom)).join(", ")}` : ""}${v.ardoise ? `<br>Ardoise : -${argent(v.surArdoise)}` : ""}</div>
     </div>
     ${supprimable ? `<button class="del" data-suppr="ventes/${id}">✕</button>` : ""}
@@ -538,7 +538,8 @@ function ticket([id,v], supprimable){
 }
 
 const triees = () => liste(db.ventes).sort((a,b) => b[1].date - a[1].date);
-const somme = v => v.reduce((s,[,x]) => s + x.total, 0);
+const tot = x => x.lignes ? somLignes(x.lignes) : x.total;
+const somme = v => v.reduce((s,[,x]) => s + (x.lignes ? somLignes(x.lignes) : x.total), 0);
 
 function vueHisto(id){
   const v = triees().filter(([,x]) => parts(x)[id]);
@@ -578,7 +579,7 @@ function resume(v){
 
 function vueJours(v){
   const j = {};
-  v.forEach(([,x]) => { const k = journee(x.date); j[k] ??= {t:x.date, total:0}; j[k].total += x.total; });
+  v.forEach(([,x]) => { const k = journee(x.date); j[k] ??= {t:x.date, total:0}; j[k].total += tot(x); });
   const l = Object.entries(j).sort((a,b) => b[1].t - a[1].t);
   if(!l.length) return "";
   const max = Math.max(...l.map(([,x]) => x.total));
@@ -613,7 +614,7 @@ function vueJournal(){
 function decrire(chemin){
   const [table, id] = chemin.split("/"), x = db[table]?.[id];
   if(!x) return chemin;
-  if(table === "ventes") return `Ticket supprimé : ${x.nom}, ${argent(x.total)} (${(x.lignes||[]).map(l => `${l.qte} × ${l.nom}`).join(", ")})`;
+  if(table === "ventes") return `Ticket supprimé : ${x.nom}, ${argent(tot(x))} (${(x.lignes||[]).map(l => `${l.qte} × ${l.nom}`).join(", ")})`;
   if(table === "registre") return `Retiré du registre : ${x.prenom} ${x.nom}`;
   if(table === "fiches") return `Fiche retirée : ${x.prenom} ${x.nom} (${x.motif})`;
   if(table === "users") return `Employé supprimé : ${x.nom} (${ROLES[x.role]||x.role})`;
