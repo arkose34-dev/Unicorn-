@@ -52,6 +52,9 @@ nav button.on{background:#3a1c35;color:#ff8cc4}
 .voile .row{border:0;padding:0}
 .bouton{border:1px solid #573452;background:#2b1a30;border-radius:12px;padding:12px;text-align:center;cursor:pointer}
 .apercu{display:block;max-width:100%;max-height:60vh;margin:0 auto 10px;border-radius:12px}
+.alerte{background:#5a0f1c;border:2px solid #ff5c6c;border-radius:12px;padding:12px;margin-top:8px;font-weight:700}
+.alerte div{font-weight:400;margin:4px 0}
+.ok{color:#7dffb0;margin-top:8px;font-weight:700}
 </style>
 </head>
 <body>
@@ -214,6 +217,7 @@ function rendre(){
   if(actif) document.getElementById(actif)?.focus();
   majTotal();
   chercher();
+  verifier();
 }
 
 function vueLogin(){
@@ -262,7 +266,7 @@ function vueApp(){
     : [u.role === "securite" ? ["compta","entree","Entrée"] : ["compta","vente","Saisir"],...(u.role === "barman" ? [["ardoises","ardoises","Ardoise"]] : []),...(u.role === "securite" ? [["fiches","fiches","Fichés"],["registre","registre","Registre"]] : []),["histo","histo","Mes ventes"]];
   if(c === "danseuse" || c === "securite") barre = barre.filter(([k]) => k !== "ardoises");
   if(u.role === "manager_securite") barre.splice(2, 0, ["fiches","fiches","Fichés"], ["registre","registre","Registre"]);
-  const menu = [...(u.role === "manager" ? [["fiches","🚫 Personnes fichées"],["registre","📇 Registre"]] : []),["global","🌍 Global (depuis le début)"],["semaines","🗂️ Archives des semaines"],["equipe","👥 Équipe"],["prix","🏷️ Tarifs"],...(u.role === "manager" ? [["journal","📜 Journal"]] : [])];
+  const menu = [...(u.role === "manager" ? [["fiches","🚫 Personnes fichées"],["registre","📇 Registre"]] : []),["global","🌍 Global (depuis le début)"],["semaines","🗂️ Archives des semaines"],["equipe","👥 Équipe"],["prix","🏷️ Tarifs"],...(u.role === "manager" ? [["journal","📜 Journal"],["sauvegarde","💾 Sauvegarde"]] : [])];
   const sous = boss && menu.some(([k]) => k === onglet);
   let h = `<div class="entete"><div><b>${esc(u.nom)}</b><span class="petit">${titre(u.role,u.sexe)}</span></div><button data-act="quitter">Déconnexion</button></div>`;
   if(jobs.length > 1) h += `<div class="row metiers">${jobs.map(r => `<button class="grow ${r === u.role ? "on" : ""}" data-metier="${r}">${titre(r,u.sexe)}</button>`).join("")}</div>`;
@@ -276,6 +280,7 @@ function vueApp(){
     else if(onglet === "global") h += vueGlobal();
     else if(onglet === "semaines") h += vueSemaines();
     else if(onglet === "journal" && u.role === "manager") h += vueJournal();
+    else if(onglet === "sauvegarde" && u.role === "manager") h += vueSauvegarde();
     else if(onglet === "equipe") h += vueEquipe();
     else if(onglet === "prix") h += vuePrix();
     else h += vueCompta();
@@ -294,25 +299,111 @@ function tuile([id,p]){
       <button data-plus="${id}">+</button></div></div>`;
 }
 
-// Total de la soirée : tout ce que l'équipe a saisi depuis 6h (heure de Paris)
-const journee = t => new Intl.DateTimeFormat("fr-FR", {timeZone:"Europe/Paris"}).format(new Date(t - 6*3600*1000));
+// Total de la soirée : tout ce que l'équipe a saisi depuis 15h (heure de Paris)
+const journee = t => new Intl.DateTimeFormat("fr-FR", {timeZone:"Europe/Paris"}).format(new Date(t - 15*3600*1000));
 function soiree(cat){
   const auj = journee(Date.now()), q = {};
   let total = 0, ardoise = 0;
+  const pers = {};
   [...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)]
     .filter(([,v]) => journee(v.date) === auj)
     .forEach(([,v]) => {
       const l = (v.lignes||[]).filter(x => catLigne(x,v) === cat);
       l.forEach(x => { const n = x.groupe || x.nom; q[n] = (q[n]||0) + x.qte; });
       total += somLignes(l);
+      if(l.length){
+        const t = somLignes(l), ticket = cat === "danseuse" ? {...v, total:t, totalDanse:t} : {uid:v.uid, nom:v.nom, total:t};
+        liste(parts(ticket)).forEach(([id,x]) => { pers[id] ??= {nom:x.nom, total:0}; pers[id].total += x.montant; });
+      }
       if(cat === "barman") ardoise += v.surArdoise || 0;
     });
+  const detail = Object.values(pers).sort((a,b) => b.total - a.total);
   const texte = [`Total de la soirée du ${auj}`,
     ...Object.entries(q).map(([n,nb]) => `${nb} ${n}`),
     `Total : ${argent(total)}`,
+    ...(detail.length ? ["", "Par personne :", ...detail.map(x => `${x.nom} : ${argent(x.total)}`), ""] : []),
     ...(cat === "barman" ? [`Dont sur l'ardoise : ${argent(ardoise)}`, `Encaissé : ${argent(total - ardoise)}`, `Ardoise restante : ${argent(solde())}`] : [])
   ].join("\n");
-  return {total, texte};
+  return {total, texte, detail};
+}
+
+function memoriser(){
+  try{ localStorage.setItem("unicorn-session", JSON.stringify({id:moi, code:db.users[moi].code})); }catch(e){}
+}
+function oublier(){ try{ localStorage.removeItem("unicorn-session"); }catch(e){} }
+// reconnecte si le profil existe toujours avec le même matricule
+function reprendre(){
+  try{
+    const x = JSON.parse(localStorage.getItem("unicorn-session"));
+    if(!moi && x && db.users[x.id] && String(db.users[x.id].code) === String(x.code)){ moi = x.id; rendre(); }
+  }catch(e){}
+}
+
+// ---- vérification à l'entrée
+let derniereVerif = 0;
+function verifier(){
+  const zone = $("#resultat");
+  if(!zone) return;
+  const mots = sansAccent($("#verif").value).trim().split(/\s+/).filter(Boolean);
+  if(mots.join("").length < 2){ zone.innerHTML = ""; return; }
+  const trouve = t => Object.entries(t).filter(([,x]) => mots.every(m => cleNom(x).includes(m))).slice(0, 5);
+  const fiches = trouve(db.fiches), connus = trouve(db.registre);
+  zone.innerHTML = (fiches.length
+      ? fiches.map(([id,x]) => `<div class="alerte">🚫 FICHÉ : ${esc(x.prenom)} ${esc(x.nom)}<div>${esc(x.motif)}</div>${x.photo ? `<button type="button" data-voir="${id}">🖼️ Voir la photo</button>` : ""}</div>`).join("")
+      : `<div class="ok">✅ Aucune fiche à ce nom</div>`)
+    + connus.map(([id,x]) => `<div class="row"><span class="grow">📇 ${esc(x.prenom)} ${esc(x.nom)}${x.age ? ` · ${esc(x.age)} ans` : ""}</span>${x.photo ? `<button type="button" data-voir="${id}">🖼️</button>` : ""}</div>`).join("");
+}
+// relit les fiches pendant qu'on tape, sans redessiner l'écran
+async function rafraichirFiches(){
+  if(!BASE || Date.now() - derniereVerif < 8000) return;
+  derniereVerif = Date.now();
+  try{
+    const r = await fetch(BASE + "/unicorn/fiches.json", {cache:"no-store"});
+    if(r.ok){ db.fiches = (await r.json()) || {}; verifier(); }
+  }catch(e){}
+}
+
+// ---- sauvegarde et restauration de toute la base
+function vueSauvegarde(){
+  return `<div class="card"><h2>Sauvegarde</h2>
+      <div class="petit">Télécharge toute la base (équipe, ventes, ardoise, archives, fiches, photos). Garde le fichier pour toi : il contient les matricules.</div>
+      <div class="row"><button class="main" data-act="sauver">Télécharger la sauvegarde</button></div></div>
+    <div class="card"><h2>Restaurer</h2>
+      <div class="petit">Remplace TOUTE la base actuelle par le contenu d'un fichier de sauvegarde.</div>
+      <div class="row"><label class="bouton grow">Choisir un fichier<input type="file" accept=".json,application/json" data-restaurer hidden></label></div></div>`;
+}
+
+async function sauvegarder(){
+  try{
+    let d = db;
+    if(BASE){
+      const r = await fetch(BASE + "/unicorn.json", {cache:"no-store"});
+      if(!r.ok) throw new Error(r.status);
+      d = await r.json();
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(d)], {type:"application/json"}));
+    a.download = `unicorn-sauvegarde-${new Date().toLocaleDateString("sv-SE")}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+  }catch(e){ await avertir("Sauvegarde impossible, réessaie."); }
+}
+
+async function restaurer(fichier){
+  let d;
+  try{ d = JSON.parse(await fichier.text()); }catch(e){}
+  // on refuse un fichier qui ne laisserait aucun manager général
+  if(!d?.produits || !Object.values(d.users || {}).some(u => u.role === "manager"))
+    return avertir("Ce fichier n'est pas une sauvegarde Unicorn valide.");
+  if(!await confirmer("Remplacer TOUTE la base par ce fichier ?\nTout ce qui a été saisi depuis sera perdu.")) return;
+  try{
+    if(BASE){
+      const r = await fetch(BASE + "/unicorn.json", {method:"PUT", body:JSON.stringify(d)});
+      if(!r.ok) throw new Error(r.status);
+    } else localStorage.setItem("unicorn4", JSON.stringify(d));
+    await charger();
+    await noter("Base restaurée depuis une sauvegarde");
+    await avertir("Restauration terminée ✔");
+  }catch(e){ await avertir("Restauration impossible, réessaie."); }
 }
 
 function vueSaisie(cats){
@@ -327,7 +418,9 @@ function vueSaisie(cats){
     const l = prods.filter(([,p]) => test(p));
     return l.length ? `<h2 style="margin-top:16px">${titre}</h2><div class="grille">${l.map(tuile).join("")}</div>` : "";
   }).join("");
-  return `${cats.includes("barman") && solde() > 0 ? `<div class="card"><h2>Paiement</h2><select id="choixArdoise">
+  return `${cats.length === 1 && cats[0] === "securite" ? `<div class="card"><h2>Vérifier une personne</h2>
+      <input id="verif" placeholder="🔍 Prénom ou nom" autocomplete="off"><div id="resultat"></div></div>` : ""}
+    ${cats.includes("barman") && solde() > 0 ? `<div class="card"><h2>Paiement</h2><select id="choixArdoise">
       <option value="bar">Sur l'ardoise (reste ${argent(solde())})</option>
       <option value="">Le client paie direct</option>
     </select></div>` : ""}
@@ -335,6 +428,7 @@ function vueSaisie(cats){
     ${dernierTicket ? `<div class="card"><h2>✅ Enregistré</h2><div style="white-space:pre-line">${esc(dernierTicket)}</div>
       <div class="row"><button class="main" data-act="copier">Copier pour Discord</button></div></div>` : ""}
     ${cats.length === 1 ? `<div class="card"><h2>Soirée de l'équipe</h2><div class="total">${argent(soiree(cats[0]).total)}</div>
+      ${soiree(cats[0]).detail.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${argent(x.total)}</b></div>`).join("")}
       <button class="main" data-act="copierSoiree" data-cat="${cats[0]}">Copier le total de la soirée</button></div>` : ""}
     ${rayons || "Aucun tarif."}
     <div class="barre"><div class="petit" id="detail"></div><div class="total" id="total"></div>
@@ -435,17 +529,45 @@ function vueHisto(id){
 
 const jour = t => new Date(t).toLocaleDateString("fr-FR");
 
+// total et détail par personne pour chaque catégorie
+function parCategorie(v){
+  return [["barman","🍸 Bar"],["danseuse","💃 Danse"],["securite","🎟️ Entrée"]].map(([cat,nom]) => {
+    const par = {};
+    let total = 0, present = false;
+    v.forEach(([,x]) => {
+      const lignes = (x.lignes||[]).filter(l => catLigne(l,x) === cat);
+      if(!lignes.length) return;
+      present = true;
+      const t = somLignes(lignes);
+      total += t;
+      // les danses à plusieurs sont partagées entre les participants
+      const ticket = cat === "danseuse" ? {...x, total:t, totalDanse:t} : {uid:x.uid, nom:x.nom, total:t};
+      liste(parts(ticket)).forEach(([id,q]) => { par[id] ??= {nom:q.nom,total:0}; par[id].total += q.montant; });
+    });
+    if(!present) return "";
+    return `<div class="row"><b class="grow">${nom}</b><b style="color:#f7d585">${argent(total)}</b></div>
+      ${Object.values(par).sort((a,b) => b.total-a.total).map(p => `<div class="row" style="padding-left:16px"><span class="grow">${esc(p.nom)}</span><span>${argent(p.total)}</span></div>`).join("")}`;
+  }).join("");
+}
+
 function resume(v){
-  const par = {};
-  v.forEach(([,x]) => liste(parts(x)).forEach(([id,q]) => { par[id] ??= {nom:q.nom,total:0}; par[id].total += q.montant; }));
   return `<div class="card"><h2>Chiffre d'affaires</h2><div class="total">${argent(somme(v))}</div>
-    ${Object.values(par).sort((a,b) => b.total-a.total).map(p => `<div class="row"><span class="grow">${esc(p.nom)}</span><b>${argent(p.total)}</b></div>`).join("")}</div>
+    ${parCategorie(v)}</div>
     ${vueTop(v)}`;
+}
+
+function vueJours(v){
+  const j = {};
+  v.forEach(([,x]) => { const k = journee(x.date); j[k] ??= {t:x.date, total:0}; j[k].total += x.total; });
+  const l = Object.entries(j).sort((a,b) => b[1].t - a[1].t);
+  if(!l.length) return "";
+  const max = Math.max(...l.map(([,x]) => x.total));
+  return `<div class="card"><h2>Jour par jour (15h → 15h)</h2>${l.map(([k,x]) => `<div class="row"><span class="grow">${k}${x.total === max && l.length > 1 ? " ⭐" : ""}</span><b>${argent(x.total)}</b></div>`).join("")}</div>`;
 }
 
 function vueCompta(){
   const v = filtrer(triees());
-  return `${resume(v)}
+  return `${resume(v)}${vueJours(v)}
     <div class="card"><h2>Détail</h2>${v.map(x => ticket(x, !x[1].partiel)).join("") || "Aucune vente."}
     ${v.length && !portee() ? `<button class="main" data-act="cloturer">Clôturer la semaine</button>` : ""}</div>`;
 }
@@ -747,6 +869,7 @@ document.addEventListener("click", async e => {
     try{ await navigator.clipboard.writeText(t); await avertir("Copié ✔\n\n" + t); }
     catch(err){ await avertir(t); }
   }
+  if(d.act === "sauver") await sauvegarder();
   if(d.act === "copier") navigator.clipboard.writeText(dernierTicket).then(() => b.textContent = "Copié ✔", () => avertir(dernierTicket));
   if(d.plus) mettreQte(d.plus, (panier[d.plus]||0) + 1);
   if(d.moins) mettreQte(d.moins, (panier[d.moins]||0) - 1);
@@ -758,11 +881,11 @@ document.addEventListener("click", async e => {
       await noter(texte);
     }
   }
-  if(d.act === "quitter"){ moi = null; brouillon = ""; comptoir = "barman"; metier = ""; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
+  if(d.act === "quitter"){ oublier(); moi = null; brouillon = ""; comptoir = "barman"; metier = ""; semaine = ""; panier = {}; dernierTicket = ""; aPlusieurs = false; partenaires.clear(); onglet = "compta"; rendre(); }
   if(d.act === "valider") await valider();
   if(d.act === "moncode"){
     const c = (await saisir("Nouveau matricule :"))?.trim();
-    if(c) await ecrire("users/" + moi, {...db.users[moi], code:c});
+    if(c && await ecrire("users/" + moi, {...db.users[moi], code:c})) memoriser();
   }
   if(d.semaine !== undefined){ semaine = d.semaine; rendre(); }
   if(d.act === "cloturer" && await confirmer("Clôturer la semaine ? Elle sera rangée dans les Archives.")){
@@ -773,6 +896,7 @@ document.addEventListener("click", async e => {
 
 document.addEventListener("input", e => {
   if(e.target.id === "cherche") chercher();
+  if(e.target.id === "verif"){ verifier(); rafraichirFiches(); }
   const id = e.target.dataset.qte;
   if(id){ panier[id] = Math.max(0, Math.floor(e.target.value) || 0); majTotal(); }
 });
@@ -784,6 +908,7 @@ document.addEventListener("paste", e => {
 });
 
 document.addEventListener("change", async e => {
+  if(e.target.dataset.restaurer !== undefined && e.target.files[0]){ const f = e.target.files[0]; e.target.value = ""; return restaurer(f); }
   if(e.target.dataset.fichier !== undefined && e.target.files[0]) return recevoirImage(e.target.files[0]);
   const part = e.target.dataset.part;
   if(part) e.target.checked ? partenaires.add(part) : partenaires.delete(part);
@@ -816,7 +941,7 @@ document.addEventListener("submit", async e => {
     const nom = $("#lNom").value.trim().replace(/\s+/g," ").toLowerCase(), code = $("#lCode").value.trim();
     const t = liste(db.users).find(([,u]) => u.nom.toLowerCase() === nom && String(u.code) === code);
     if(!t) return avertir("Nom ou matricule incorrect.");
-    moi = t[0]; onglet = "compta"; rendre();
+    moi = t[0]; onglet = "compta"; memoriser(); rendre();
   }
   if(f === "fArdoise"){
     const m = Math.floor(Number($("#aMontant").value));
@@ -880,7 +1005,7 @@ if(BASE) setInterval(() => {
   if(moi && !envoi && !["INPUT","SELECT"].includes(document.activeElement?.tagName)) charger();
 }, 8000);
 
-charger();
+charger().then(reprendre);
 </script>
 </body>
 </html>
