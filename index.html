@@ -315,13 +315,18 @@ const journee = t => new Intl.DateTimeFormat("fr-FR", {timeZone:"Europe/Paris"})
 function soiree(cat){
   const auj = journee(Date.now()), q = {};
   let total = 0, ardoise = 0, pb = 0;
-  const pers = {};
+  const pers = {}, conc = {};
   [...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)]
     .filter(([,v]) => journee(v.date) === auj)
     .forEach(([,v]) => {
       const l = (v.lignes||[]).filter(x => catLigne(x,v) === cat);
       l.forEach(x => { const n = x.groupe || x.nom; q[n] = (q[n]||0) + x.qte; if(x.groupe === "Pourboires") pb += x.prix * x.qte; });
       total += somLignes(l);
+      const lc = l.filter(x => x.groupe === "Concitoyens");
+      if(lc.length){
+        conc[v.uid] ??= {nom:v.nom, nb:0, total:0};
+        lc.forEach(x => { conc[v.uid].nb += x.qte; conc[v.uid].total += x.prix * x.qte; });
+      }
       if(l.length){
         const t = somLignes(l), ticket = cat === "danseuse" ? {...v, total:t, totalDanse:t} : {uid:v.uid, nom:v.nom, total:t};
         liste(parts(ticket)).forEach(([id,x]) => { pers[id] ??= {nom:x.nom, total:0}; pers[id].total += x.montant; });
@@ -329,14 +334,16 @@ function soiree(cat){
       if(cat === "barman") ardoise += v.surArdoise || 0;
     });
   const detail = Object.values(pers).sort((a,b) => b.total - a.total);
+  const concBar = Object.values(conc).sort((a,b) => b.nb - a.nb);
   const texte = [`Total de la soirée du ${auj}`,
     ...Object.entries(q).map(([n,nb]) => `${nb} ${n}`),
     ...(pb ? [`Pourboires (hors compta) : ${argent(pb)}`] : []),
     `Total : ${argent(total)}`,
     ...(detail.length ? ["", "Par personne :", ...detail.map(x => `${x.nom} : ${argent(x.total)}`), ""] : []),
+    ...(concBar.length ? ["Concitoyens par barman :", ...concBar.map(x => `${x.nom} : ${x.nb} (${argent(x.total)})`), ""] : []),
     ...(cat === "barman" ? [`Dont sur l'ardoise : ${argent(ardoise)}`, `Encaissé : ${argent(total - ardoise)}`, `Ardoise restante : ${argent(solde())}`] : [])
   ].join("\n");
-  return {total, texte, detail};
+  return {total, texte, detail, concBar};
 }
 
 function memoriser(){
@@ -442,6 +449,7 @@ function vueSaisie(cats){
       <div class="row"><button class="main" data-act="copier">Copier pour Discord</button></div></div>` : ""}
     ${cats.length === 1 ? `<div class="card"><h2>Soirée de l'équipe</h2><div class="total">${argent(soiree(cats[0]).total)}</div>
       ${soiree(cats[0]).detail.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${argent(x.total)}</b></div>`).join("")}
+      ${soiree(cats[0]).concBar.length ? `<div class="petit" style="margin-top:8px">Concitoyens par barman</div>${soiree(cats[0]).concBar.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${x.nb} · ${argent(x.total)}</b></div>`).join("")}` : ""}
       <button class="main" data-act="copierSoiree" data-cat="${cats[0]}">Copier le total de la soirée</button></div>` : ""}
     ${rayons || "Aucun tarif."}
     <div class="barre"><div class="petit" id="detail"></div><div class="total" id="total"></div>
