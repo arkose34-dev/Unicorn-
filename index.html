@@ -266,17 +266,18 @@ function filtrer(liste_v){
   });
 }
 
-const ICONES = {accueil:"📊",vente:"🍸",ardoises:"💰",plus:"☰",histo:"🧾",entree:"🎟️",fiches:"🚫",registre:"📇"};
+const ICONES = {accueil:"📊",vente:"🍸",ardoises:"💰",plus:"☰",recap:"📋",histo:"🧾",entree:"🎟️",fiches:"🚫",registre:"📇"};
 
 function vueApp(){
   const u = {...db.users[moi], role:roleActif()};
   const jobs = metiers(db.users[moi]);
   const boss = estBoss(u.role), c = portee();
   let barre = boss
-    ? [["compta","accueil","Semaine"],["vente","vente","Saisir"],["ardoises","ardoises","Ardoise"],["plus","plus","Plus"]]
+    ? [["compta","accueil","Semaine"],["recap","recap","Recap"],["vente","vente","Saisir"],["ardoises","ardoises","Ardoise"],["plus","plus","Plus"]]
     : [u.role === "securite" ? ["compta","entree","Entrée"] : ["compta","vente","Saisir"],...(u.role === "barman" ? [["ardoises","ardoises","Ardoise"]] : []),...(u.role === "securite" ? [["fiches","fiches","Fichés"],["registre","registre","Registre"]] : []),["histo","histo","Mes ventes"]];
+  if(!boss) barre.splice(1, 0, ["recap","recap","Recap"]);
   if(c === "danseuse" || c === "securite") barre = barre.filter(([k]) => k !== "ardoises");
-  if(u.role === "manager_securite") barre.splice(2, 0, ["fiches","fiches","Fichés"], ["registre","registre","Registre"]);
+  if(u.role === "manager_securite") barre.splice(3, 0, ["fiches","fiches","Fichés"], ["registre","registre","Registre"]);
   const menu = [...(u.role === "manager" ? [["fiches","🚫 Personnes fichées"],["registre","📇 Registre"]] : []),["global","🌍 Global (depuis le début)"],["semaines","🗂️ Archives des semaines"],["equipe","👥 Équipe"],["prix","🏷️ Tarifs"],...(u.role === "manager" ? [["journal","📜 Journal"],["sauvegarde","💾 Sauvegarde"]] : [])];
   const sous = boss && menu.some(([k]) => k === onglet);
   let h = `<div class="entete"><div><b>${esc(u.nom)}</b><span class="petit">${titre(u.role,u.sexe)}</span></div><button data-act="quitter">Déconnexion</button></div>`;
@@ -285,6 +286,7 @@ function vueApp(){
   if(boss){
     if(onglet === "vente") h += c ? vueSaisie([c]) : `<div class="row">${[["barman","🍸 Bar"],["danseuse","💃 Danse"],["securite","🎟️ Entrée"]].map(([k,n]) => `<button class="grow ${comptoir === k ? "on" : ""}" data-comptoir="${k}">${n}</button>`).join("")}</div>` + vueSaisie([comptoir]);
     else if(onglet === "plus") h += `<div class="card menu"><h2>Gestion</h2>${menu.map(([k,n]) => `<button data-tab="${k}">${n}</button>`).join("")}</div>`;
+    else if(onglet === "recap") h += vueRecap(c || "barman");
     else if(onglet === "ardoises") h += vueArdoises();
     else if(onglet === "fiches" && ["manager","manager_securite"].includes(u.role)) h += vueFiches();
     else if(onglet === "registre" && ["manager","manager_securite"].includes(u.role)) h += vueRegistre();
@@ -296,7 +298,7 @@ function vueApp(){
     else if(onglet === "prix") h += vuePrix();
     else h += vueCompta();
   } else {
-    h += onglet === "registre" && u.role === "securite" ? vueRegistre() : onglet === "fiches" && u.role === "securite" ? vueFiches() : onglet === "histo" ? vueHisto(moi) : onglet === "ardoises" && u.role === "barman" ? vueArdoises() : vueSaisie([u.role]);
+    h += onglet === "recap" ? vueRecap(u.role) : onglet === "registre" && u.role === "securite" ? vueRegistre() : onglet === "fiches" && u.role === "securite" ? vueFiches() : onglet === "histo" ? vueHisto(moi) : onglet === "ardoises" && u.role === "barman" ? vueArdoises() : vueSaisie([u.role]);
   }
   return h + `<nav>${barre.map(([k,i,n]) => `<button data-tab="${k}" class="${onglet===k || (sous && k==="plus") ? "on" : ""}"><span>${i === "vente" && u.role === "danseuse" ? (u.sexe === "h" ? "🕺" : "💃") : ICONES[i]}</span>${n}</button>`).join("")}</nav>`;
 }
@@ -315,12 +317,12 @@ const journee = t => new Intl.DateTimeFormat("fr-FR", {timeZone:"Europe/Paris"})
 function soiree(cat){
   const auj = journee(Date.now()), q = {};
   let total = 0, ardoise = 0, pb = 0, manque = 0, jouTot = 0;
-  const pers = {}, conc = {};
+  const pers = {}, conc = {}, pbu = {};
   [...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)]
     .filter(([,v]) => journee(v.date) === auj)
     .forEach(([,v]) => {
       const l = (v.lignes||[]).filter(x => catLigne(x,v) === cat);
-      l.forEach(x => { const n = x.groupe || x.nom; q[n] = (q[n]||0) + x.qte; if(x.groupe === "Pourboires") pb += x.prix * x.qte; });
+      l.forEach(x => { const n = x.groupe || x.nom; q[n] = (q[n]||0) + x.qte; if(x.groupe === "Pourboires"){ pb += x.prix * x.qte; pbu[v.uid] = (pbu[v.uid] || 0) + x.prix * x.qte; } });
       total += somLignes(l);
       const lc = l.filter(x => x.groupe === "Concitoyens");
       if(lc.length){
@@ -333,6 +335,8 @@ function soiree(cat){
         if(cat === "barman" && pers[v.uid]) {
           const jou = somLignes(l.filter(x => x.groupe !== "Concitoyens" && x.groupe !== "Pourboires"));
           pers[v.uid].jou = (pers[v.uid].jou || 0) + jou; pers[v.uid].ard = (pers[v.uid].ard || 0) + (v.surArdoise || 0); jouTot += jou;
+          pers[v.uid].it ??= {};
+          l.filter(x => x.groupe !== "Concitoyens" && x.groupe !== "Pourboires").forEach(x => { const n = (x.groupe || x.nom).toLowerCase(); pers[v.uid].it[n] = (pers[v.uid].it[n] || 0) + x.qte; });
         }
       }
       if(cat === "barman"){
@@ -342,20 +346,44 @@ function soiree(cat){
         if(v.ardoise && bar > (v.surArdoise || 0)) manque += bar - (v.surArdoise || 0);
       }
     });
-  const detail = Object.values(pers).sort((a,b) => b.total - a.total);
-  const concBar = Object.values(conc).sort((a,b) => b.nb - a.nb);
-  const texte = [`Total de la soirée du ${auj}`,
-    ...Object.entries(q).map(([n,nb]) => `${nb} ${n}`),
+  const detail = Object.entries(pers).map(([id,x]) => ({...x, cn:conc[id]?.nb || 0, ct:conc[id]?.total || 0, pb:pbu[id] || 0})).sort((a,b) => b.total - a.total);
+  const concBar = Object.entries(conc).map(([id,x]) => ({...x, pb:pbu[id] || 0})).sort((a,b) => b.nb - a.nb);
+  const clients = detail.filter(x => x.jou).sort((a,b) => b.jou - a.jou);
+  const articles = x => Object.keys(x.it || {}).length ? ` (${Object.entries(x.it).map(([n,k]) => `${k} ${n}`).join(" · ")})` : "";
+  const horsArd = x => Math.max(0, (x.jou||0) - (x.ard||0)), horsTot = Math.max(0, jouTot - ardoise);
+  const qtes = Object.entries(q).filter(([n]) => n !== "Pourboires" && n !== "Concitoyens").map(([n,nb]) => `${nb} ${n}`);
+  const texte = (cat === "barman" ? [`Total de la soirée du ${auj}`, `Total : ${argent(total)}`, ...qtes, "",
+    "Clients :", ...clients.map(x => `${x.nom} : ${argent(x.jou)}${articles(x)}`), "",
+    ...(concBar.length ? ["Concitoyens :", ...concBar.map(x => `${x.nom} : ${x.nb} (${argent(x.total)})${x.pb ? ` · pourboires ${argent(x.pb)}` : ""}`), ""] : []),
+    "Ardoise :", `Sur l'ardoise : ${argent(ardoise)}`, `Hors ardoise (clients) : ${argent(horsTot)}`,
+    ...clients.map(x => `• ${x.nom} : ${argent(horsArd(x))}`),
+    ...(manque ? [`⚠️ Ardoise épuisée : dont ${argent(manque)} payés en direct`] : []),
+    `Ardoise restante : ${argent(solde())}`]
+  : [`Total de la soirée du ${auj}`,
+    ...Object.entries(q).filter(([n]) => n !== "Pourboires").map(([n,nb]) => `${nb} ${n}`),
     ...(pb ? [`Pourboires (hors compta) : ${argent(pb)}`] : []),
     `Total : ${argent(total)}`,
-    ...(detail.length ? ["", "Par personne :", ...detail.map(x => `${x.nom} : ${argent(x.total)}`), ""] : []),
-    ...(cat === "barman" && jouTot ? ["Citoyens par barman (hors concitoyens) :", ...detail.filter(x => x.jou).map(x => `${x.nom} : ${argent(x.jou)} (ardoise ${argent(x.ard||0)} · hors ardoise ${argent(Math.max(0, x.jou - (x.ard||0)))})`), ""] : []),
-    ...(concBar.length ? ["Concitoyens par barman :", ...concBar.map(x => `${x.nom} : ${x.nb} (${argent(x.total)})`), ""] : []),
-    ...(cat === "barman" ? [`Dont sur l'ardoise : ${argent(ardoise)}`, `Hors ardoise (citoyens) : ${argent(Math.max(0, jouTot - ardoise))}`,
-      ...(manque ? [`⚠️ Ardoise épuisée : dont ${argent(manque)} payés en direct`] : []),
-      `Ardoise restante : ${argent(solde())}`] : [])
-  ].join("\n");
-  return {total, texte, detail, concBar};
+    ...(detail.length ? ["", "Par personne :", ...detail.map(x => `${x.nom} : ${argent(x.total)}`)] : [])]
+  ).join("\n");
+  return {total, texte, qtes, detail, concBar, clients, articles, horsArd, ardoise, horsTot, manque, restant:solde()};
+}
+
+function vueRecap(cat){
+  const r = soiree(cat);
+  if(cat !== "barman") return `<div class="card"><h2>Recap de la soirée</h2><div class="total">${argent(r.total)}</div>
+    ${r.detail.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${argent(x.total)}</b></div>`).join("") || `<div class="petit">Rien pour l'instant.</div>`}
+    <button class="main" data-act="copierSoiree" data-cat="${cat}">Copier le message Discord</button></div>`;
+  const somme = (l, f) => l.reduce((t,x) => t + f(x), 0);
+  const pbTot = somme(r.concBar, x => x.pb);
+  return `<div class="card"><h2>Recap citoyens</h2><div class="total">${argent(somme(r.clients, x => x.jou))}</div>
+      <div class="petit" style="text-align:center">${r.qtes.join(" · ")}</div>
+      ${r.clients.map(x => `<div class="row"><span class="grow">${esc(x.nom)}<div class="petit">${esc(r.articles(x).replace(/^ \((.*)\)$/, "$1"))}</div><div class="petit">ardoise ${argent(x.ard||0)} · hors ardoise ${argent(r.horsArd(x))}</div></span><b>${argent(x.jou)}</b></div>`).join("") || `<div class="petit">Aucune vente pour l'instant.</div>`}</div>
+    <div class="card"><h2>Recap concitoyens</h2><div class="total">${argent(somme(r.concBar, x => x.total))}</div>
+      <div class="petit" style="text-align:center">${somme(r.concBar, x => x.nb)} commandes · pourboires ${argent(pbTot)} (hors compta)</div>
+      ${r.concBar.map(x => `<div class="row"><span class="grow">${esc(x.nom)}${x.pb ? `<div class="petit">pourboires ${argent(x.pb)}</div>` : ""}</span><b>${x.nb} · ${argent(x.total)}</b></div>`).join("") || `<div class="petit">Aucune commande pour l'instant.</div>`}</div>
+    <div class="card"><h2>Recap global</h2><div class="total">${argent(r.total)}</div>
+      <div class="petit" style="white-space:pre-line;margin:8px 0">${esc(r.texte)}</div>
+      <button class="main" data-act="copierSoiree" data-cat="barman">Copier le message Discord</button></div>`;
 }
 
 function memoriser(){
@@ -459,11 +487,6 @@ function vueSaisie(cats){
     ${cats.includes("danseuse") ? `<div class="card">${choixDanseuses()}</div>` : ""}
     ${dernierTicket ? `<div class="card"><h2>✅ Enregistré</h2><div style="white-space:pre-line">${esc(dernierTicket)}</div>
       <div class="row"><button class="main" data-act="copier">Copier pour Discord</button></div></div>` : ""}
-    ${cats.length === 1 ? `<div class="card"><h2>Soirée de l'équipe</h2><div class="total">${argent(soiree(cats[0]).total)}</div>
-      ${soiree(cats[0]).detail.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${argent(x.total)}</b></div>`).join("")}
-      ${cats[0] === "barman" && soiree(cats[0]).detail.some(x => x.jou) ? `<div class="petit" style="margin-top:8px">Citoyens (hors concitoyens)</div>${soiree(cats[0]).detail.filter(x => x.jou).map(x => `<div class="row"><span class="grow">${esc(x.nom)}<span class="petit"> · ardoise ${argent(x.ard||0)} · hors ardoise ${argent(Math.max(0, x.jou - (x.ard||0)))}</span></span><b>${argent(x.jou)}</b></div>`).join("")}` : ""}
-      ${soiree(cats[0]).concBar.length ? `<div class="petit" style="margin-top:8px">Concitoyens par barman</div>${soiree(cats[0]).concBar.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${x.nb} · ${argent(x.total)}</b></div>`).join("")}` : ""}
-      <button class="main" data-act="copierSoiree" data-cat="${cats[0]}">Copier le total de la soirée</button></div>` : ""}
     ${rayons || "Aucun tarif."}
     <div class="barre"><div class="petit" id="detail"></div><div class="total" id="total"></div>
       <button class="main" data-act="valider">Valider</button></div>`;
