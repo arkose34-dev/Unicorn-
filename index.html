@@ -314,7 +314,7 @@ function tuile([id,p]){
 const journee = t => new Intl.DateTimeFormat("fr-FR", {timeZone:"Europe/Paris"}).format(new Date(t - 15*3600*1000));
 function soiree(cat){
   const auj = journee(Date.now()), q = {};
-  let total = 0, ardoise = 0, pb = 0;
+  let total = 0, ardoise = 0, pb = 0, manque = 0, jouTot = 0;
   const pers = {}, conc = {};
   [...Object.values(db.archives).flatMap(a => liste(a.ventes)), ...liste(db.ventes)]
     .filter(([,v]) => journee(v.date) === auj)
@@ -330,8 +330,17 @@ function soiree(cat){
       if(l.length){
         const t = somLignes(l), ticket = cat === "danseuse" ? {...v, total:t, totalDanse:t} : {uid:v.uid, nom:v.nom, total:t};
         liste(parts(ticket)).forEach(([id,x]) => { pers[id] ??= {nom:x.nom, total:0}; pers[id].total += x.montant; });
+        if(cat === "barman" && pers[v.uid]) {
+          const jou = somLignes(l.filter(x => x.groupe !== "Concitoyens" && x.groupe !== "Pourboires"));
+          pers[v.uid].jou = (pers[v.uid].jou || 0) + jou; pers[v.uid].ard = (pers[v.uid].ard || 0) + (v.surArdoise || 0); jouTot += jou;
+        }
       }
-      if(cat === "barman") ardoise += v.surArdoise || 0;
+      if(cat === "barman"){
+        ardoise += v.surArdoise || 0;
+        // ticket passé sur l'ardoise mais pas entièrement couvert : l'ardoise était vide ou presque
+        const bar = somLignes(l.filter(x => x.groupe !== "Concitoyens" && x.groupe !== "Pourboires"));
+        if(v.ardoise && bar > (v.surArdoise || 0)) manque += bar - (v.surArdoise || 0);
+      }
     });
   const detail = Object.values(pers).sort((a,b) => b.total - a.total);
   const concBar = Object.values(conc).sort((a,b) => b.nb - a.nb);
@@ -340,8 +349,11 @@ function soiree(cat){
     ...(pb ? [`Pourboires (hors compta) : ${argent(pb)}`] : []),
     `Total : ${argent(total)}`,
     ...(detail.length ? ["", "Par personne :", ...detail.map(x => `${x.nom} : ${argent(x.total)}`), ""] : []),
+    ...(cat === "barman" && jouTot ? ["Citoyens par barman (hors concitoyens) :", ...detail.filter(x => x.jou).map(x => `${x.nom} : ${argent(x.jou)} (ardoise ${argent(x.ard||0)} · hors ardoise ${argent(Math.max(0, x.jou - (x.ard||0)))})`), ""] : []),
     ...(concBar.length ? ["Concitoyens par barman :", ...concBar.map(x => `${x.nom} : ${x.nb} (${argent(x.total)})`), ""] : []),
-    ...(cat === "barman" ? [`Dont sur l'ardoise : ${argent(ardoise)}`, `Encaissé : ${argent(total - ardoise)}`, `Ardoise restante : ${argent(solde())}`] : [])
+    ...(cat === "barman" ? [`Dont sur l'ardoise : ${argent(ardoise)}`, `Hors ardoise (citoyens) : ${argent(Math.max(0, jouTot - ardoise))}`,
+      ...(manque ? [`⚠️ Ardoise épuisée : dont ${argent(manque)} payés en direct`] : []),
+      `Ardoise restante : ${argent(solde())}`] : [])
   ].join("\n");
   return {total, texte, detail, concBar};
 }
@@ -449,6 +461,7 @@ function vueSaisie(cats){
       <div class="row"><button class="main" data-act="copier">Copier pour Discord</button></div></div>` : ""}
     ${cats.length === 1 ? `<div class="card"><h2>Soirée de l'équipe</h2><div class="total">${argent(soiree(cats[0]).total)}</div>
       ${soiree(cats[0]).detail.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${argent(x.total)}</b></div>`).join("")}
+      ${cats[0] === "barman" && soiree(cats[0]).detail.some(x => x.jou) ? `<div class="petit" style="margin-top:8px">Citoyens (hors concitoyens)</div>${soiree(cats[0]).detail.filter(x => x.jou).map(x => `<div class="row"><span class="grow">${esc(x.nom)}<span class="petit"> · ardoise ${argent(x.ard||0)} · hors ardoise ${argent(Math.max(0, x.jou - (x.ard||0)))}</span></span><b>${argent(x.jou)}</b></div>`).join("")}` : ""}
       ${soiree(cats[0]).concBar.length ? `<div class="petit" style="margin-top:8px">Concitoyens par barman</div>${soiree(cats[0]).concBar.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${x.nb} · ${argent(x.total)}</b></div>`).join("")}` : ""}
       <button class="main" data-act="copierSoiree" data-cat="${cats[0]}">Copier le total de la soirée</button></div>` : ""}
     ${rayons || "Aucun tarif."}
