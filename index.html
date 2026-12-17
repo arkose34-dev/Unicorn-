@@ -337,6 +337,7 @@ function soiree(cat){
         if(cat === "barman" && pers[v.uid]) {
           const jou = somLignes(l.filter(x => x.groupe !== "Concitoyens" && x.groupe !== "Pourboires"));
           pers[v.uid].jou = (pers[v.uid].jou || 0) + jou; pers[v.uid].ard = (pers[v.uid].ard || 0) + (v.surArdoise || 0); jouTot += jou;
+          if(jou > 0) pers[v.uid].nbc = (pers[v.uid].nbc || 0) + 1;
           pers[v.uid].it ??= {};
           l.filter(x => x.groupe !== "Concitoyens" && x.groupe !== "Pourboires").forEach(x => { const n = (x.groupe || x.nom).toLowerCase(); pers[v.uid].it[n] = (pers[v.uid].it[n] || 0) + x.qte; });
         }
@@ -358,7 +359,7 @@ function soiree(cat){
     "Clients :", ...clients.map(x => `${x.nom} : ${argent(x.jou)}${articles(x)}`), "",
     ...(concBar.length ? ["Concitoyens :", ...concBar.map(x => `${x.nom} : ${x.nb} (${argent(x.total)})${x.pb ? ` · pourboires ${argent(x.pb)}` : ""}`), ""] : []),
     "Ardoise :", `Sur l'ardoise : ${argent(ardoise)}`, `Hors ardoise (clients) : ${argent(horsTot)}`,
-    ...clients.map(x => `• ${x.nom} : ${argent(horsArd(x))}`),
+    ...clients.map(x => `• ${x.nom} : ${argent(horsArd(x))} - ${x.nbc || 0} client${x.nbc > 1 ? "s" : ""}`),
     ...(manque ? [`⚠️ Ardoise épuisée : dont ${argent(manque)} payés en direct`] : []),
     `Ardoise restante : ${argent(solde())}`]
   : [`Total de la soirée du ${auj}`,
