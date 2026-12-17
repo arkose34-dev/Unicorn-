@@ -39,7 +39,7 @@ button.del{color:#ff8a8a}
 .compteur{display:grid;grid-template-columns:46px 1fr 46px;gap:4px;padding:6px}
 .compteur input{padding:4px;text-align:center;font-weight:800;font-size:1.1rem}
 .compteur button{padding:0;font-size:1.3rem}
-.barre{position:fixed;left:0;right:0;bottom:66px;max-width:640px;margin:auto;background:#24162a;border-top:2px solid #f3c66b;padding:10px 14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;align-items:center}
+.barre{position:fixed;left:0;right:0;bottom:var(--navh,65px);max-width:640px;margin:auto;background:#24162a;border-top:2px solid #f3c66b;padding:10px 14px;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;align-items:center}
 .barre .total{margin:0;text-align:left;font-size:1.6rem}
 .barre #detail{grid-column:1/-1;order:-1}
 nav{position:fixed;left:0;right:0;bottom:0;max-width:640px;margin:auto;display:flex;background:#150d19;border-top:1px solid #4a2b42;padding:4px}
@@ -226,6 +226,8 @@ function rendre(){
     if(e && !e.dataset.qte && !e.dataset.role2 && !e.dataset.sexe) e.value = v;
   }
   if(actif) document.getElementById(actif)?.focus();
+  const nv = document.querySelector("nav");
+  document.documentElement.style.setProperty("--navh", (nv ? nv.offsetHeight : 65) + "px");
   majTotal();
   chercher();
   verifier();
@@ -273,9 +275,9 @@ function vueApp(){
   const jobs = metiers(db.users[moi]);
   const boss = estBoss(u.role), c = portee();
   let barre = boss
-    ? [["compta","accueil","Semaine"],["recap","recap","Recap"],["vente","vente","Saisir"],["ardoises","ardoises","Ardoise"],["plus","plus","Plus"]]
+    ? [["compta","accueil","Semaine"],["recap","recap","Récap"],["vente","vente","Saisir"],["ardoises","ardoises","Ardoise"],["plus","plus","Plus"]]
     : [u.role === "securite" ? ["compta","entree","Entrée"] : ["compta","vente","Saisir"],...(u.role === "barman" ? [["ardoises","ardoises","Ardoise"]] : []),...(u.role === "securite" ? [["fiches","fiches","Fichés"],["registre","registre","Registre"]] : []),["histo","histo","Mes ventes"]];
-  if(!boss) barre.splice(1, 0, ["recap","recap","Recap"]);
+  if(!boss) barre.splice(1, 0, ["recap","recap","Récap"]);
   if(c === "danseuse" || c === "securite") barre = barre.filter(([k]) => k !== "ardoises");
   if(u.role === "manager_securite") barre.splice(3, 0, ["fiches","fiches","Fichés"], ["registre","registre","Registre"]);
   const menu = [...(u.role === "manager" ? [["fiches","🚫 Personnes fichées"],["registre","📇 Registre"]] : []),["global","🌍 Global (depuis le début)"],["semaines","🗂️ Archives des semaines"],["equipe","👥 Équipe"],["prix","🏷️ Tarifs"],...(u.role === "manager" ? [["journal","📜 Journal"],["sauvegarde","💾 Sauvegarde"]] : [])];
@@ -370,18 +372,18 @@ function soiree(cat){
 
 function vueRecap(cat){
   const r = soiree(cat);
-  if(cat !== "barman") return `<div class="card"><h2>Recap de la soirée</h2><div class="total">${argent(r.total)}</div>
+  if(cat !== "barman") return `<div class="card"><h2>Récap de la soirée</h2><div class="total">${argent(r.total)}</div>
     ${r.detail.map(x => `<div class="row"><span class="grow">${esc(x.nom)}</span><b>${argent(x.total)}</b></div>`).join("") || `<div class="petit">Rien pour l'instant.</div>`}
     <button class="main" data-act="copierSoiree" data-cat="${cat}">Copier le message Discord</button></div>`;
   const somme = (l, f) => l.reduce((t,x) => t + f(x), 0);
   const pbTot = somme(r.concBar, x => x.pb);
-  return `<div class="card"><h2>Recap citoyens</h2><div class="total">${argent(somme(r.clients, x => x.jou))}</div>
+  return `<div class="card"><h2>Récap citoyens</h2><div class="total">${argent(somme(r.clients, x => x.jou))}</div>
       <div class="petit" style="text-align:center">${r.qtes.join(" · ")}</div>
       ${r.clients.map(x => `<div class="row"><span class="grow">${esc(x.nom)}<div class="petit">${esc(r.articles(x).replace(/^ \((.*)\)$/, "$1"))}</div><div class="petit">ardoise ${argent(x.ard||0)} · hors ardoise ${argent(r.horsArd(x))}</div></span><b>${argent(x.jou)}</b></div>`).join("") || `<div class="petit">Aucune vente pour l'instant.</div>`}</div>
-    <div class="card"><h2>Recap concitoyens</h2><div class="total">${argent(somme(r.concBar, x => x.total))}</div>
+    <div class="card"><h2>Récap concitoyens</h2><div class="total">${argent(somme(r.concBar, x => x.total))}</div>
       <div class="petit" style="text-align:center">${somme(r.concBar, x => x.nb)} commandes · pourboires ${argent(pbTot)} (hors compta)</div>
       ${r.concBar.map(x => `<div class="row"><span class="grow">${esc(x.nom)}${x.pb ? `<div class="petit">pourboires ${argent(x.pb)}</div>` : ""}</span><b>${x.nb} · ${argent(x.total)}</b></div>`).join("") || `<div class="petit">Aucune commande pour l'instant.</div>`}</div>
-    <div class="card"><h2>Recap global</h2><div class="total">${argent(r.total)}</div>
+    <div class="card"><h2>Récap global</h2><div class="total">${argent(r.total)}</div>
       <div class="petit" style="white-space:pre-line;margin:8px 0">${esc(r.texte)}</div>
       <button class="main" data-act="copierSoiree" data-cat="barman">Copier le message Discord</button></div>`;
 }
@@ -801,6 +803,48 @@ async function cloturer(){
   }catch(e){ avertir("Clôture non enregistrée, réessaie."); }
 }
 
+// Clôture automatique : chaque dimanche à 12h (heure de Paris), la première personne connectée la déclenche
+function limiteSemaine(now = Date.now()){
+  const p = t => Object.fromEntries(new Intl.DateTimeFormat("en-US", {timeZone:"Europe/Paris", year:"numeric", month:"numeric", day:"numeric", hour:"numeric", hourCycle:"h23", weekday:"short"}).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+  const q = p(now), idx = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(q.weekday);
+  const retour = idx === 0 && Number(q.hour) < 12 ? 7 : idx;
+  const midi = Date.UTC(+q.year, +q.month - 1, +q.day - retour, 12);
+  for(const dec of [1,2]){ if(Number(p(midi - dec*3600000).hour) === 12) return midi - dec*3600000; }
+  return midi - 3600000;
+}
+let clotureAutoEnCours = false;
+async function clotureAuto(){
+  if(clotureAutoEnCours || !moi || !pret) return;
+  const lim = limiteSemaine();
+  if(!liste(db.ventes).some(([,x]) => x.date < lim)) return;
+  clotureAutoEnCours = true;
+  try{
+    if(!await charger()) return;
+    const v = liste(db.ventes).filter(([,x]) => x.date < lim);
+    if(!v.length) return;
+    const cle = "auto-" + new Date(lim).toISOString().slice(0,10);
+    // l'ardoise garde ce qui reste après les ventes archivées (les ventes d'après dimanche 12h restent dans la semaine en cours)
+    const report = depose() - v.reduce((t,[,x]) => t + (x.surArdoise || 0), 0);
+    const deja = db.archives[cle];
+    const maj = {["archives/" + cle + "/fin"]:lim, ["journal/" + cle]:{date:Date.now(), nom:"Automatique", texte:"Semaine clôturée automatiquement (dimanche 12h)"}};
+    if(!deja) maj["archives/" + cle + "/debut"] = Math.min(...v.map(([,x]) => x.date));
+    v.forEach(([k,x]) => { maj["archives/" + cle + "/ventes/" + k] = x; maj["ventes/" + k] = null; });
+    liste(db.ardoises).forEach(([k]) => { if(k !== "bar") maj["ardoises/" + k] = null; });
+    maj["ardoises/bar"] = {montant:report};
+    if(!BASE){
+      db.archives[cle] = {...(deja || {debut:maj["archives/" + cle + "/debut"]}), fin:lim, ventes:{...(deja?.ventes || {}), ...Object.fromEntries(v)}};
+      v.forEach(([k]) => delete db.ventes[k]);
+      db.ardoises = {bar:{montant:report}};
+      db.journal[cle] = maj["journal/" + cle];
+      try{ localStorage.setItem("unicorn4", JSON.stringify(db)); }catch(e){}
+      return rendre();
+    }
+    const r = await fetch(BASE + "/unicorn.json", {method:"PATCH", body:JSON.stringify(maj)});
+    if(r.ok){ await charger(); rendre(); }
+  }catch(e){}
+  finally{ clotureAutoEnCours = false; }
+}
+
 // quantités vendues au bar (hors livraison), de la plus bue à la moins bue
 function vueTop(v){
   if(portee() && portee() !== "barman") return "";
@@ -1067,10 +1111,10 @@ document.addEventListener("submit", async e => {
 
 // synchro toutes les 8 s (sauf pendant que tu tapes)
 if(BASE) setInterval(() => {
-  if(moi && !envoi && !["INPUT","SELECT"].includes(document.activeElement?.tagName)) charger();
+  if(moi && !envoi && !["INPUT","SELECT"].includes(document.activeElement?.tagName)) charger().then(clotureAuto);
 }, 8000);
 
-charger().then(reprendre);
+charger().then(reprendre).then(clotureAuto);
 </script>
 </body>
 </html>
